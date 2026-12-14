@@ -1,5 +1,14 @@
 import { build } from "esbuild";
 import { polyfillNode } from "esbuild-plugin-polyfill-node";
+import path from "node:path";
+
+// GramJS в браузере должен брать свою криптографию (telegram/crypto/crypto.js), а не node:crypto
+const gramBrowser = {
+  name: "gram-browser",
+  setup(b) {
+    b.onResolve({ filter: /^\.\/CryptoFile$/ }, (a) => ({ path: path.resolve("node_modules/telegram/crypto/crypto.js") }));
+  },
+};
 
 await build({
   entryPoints: ["build/entry.js"],
@@ -11,6 +20,6 @@ await build({
   minify: true,
   legalComments: "none",
   define: { global: "globalThis" },
-  plugins: [polyfillNode({ globals: { buffer: true, process: true }, polyfills: { fs: "empty", net: "empty", tls: "empty", dns: "empty", child_process: "empty"} })],
+  plugins: [gramBrowser, polyfillNode({ globals: { buffer: true, process: true }, polyfills: { fs: "empty", net: "empty", tls: "empty", dns: "empty", child_process: "empty"} })],
   logLevel: "info",
 });
