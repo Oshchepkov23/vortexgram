@@ -24,12 +24,14 @@ const out = await pg.evaluate(async () => {
   await client.connect();
   let reply = "";
   try { await client.invoke(new TG.Api.help.GetNearestDc()); reply = "ok"; } catch (e) { reply = String(e.errorMessage || e.message); }
-  const r = { qr: q.getModuleCount(), connected: client.connected, reply };
+  const f = new TG.CustomFile("a.txt", 3, "", TG.Buffer.from([1, 2, 3]));
+  const ev = new TG.events.NewMessage({}) && new TG.events.Raw({}) ? "ok" : "no";
+  const r = { qr: q.getModuleCount(), connected: client.connected, reply, events: ev, file: f.size === 3 && TG.Buffer.isBuffer(f.buffer) };
   await client.disconnect();
   return r;
 });
 console.log("RESULT", JSON.stringify(out));
 await b.close(); srv.close();
 // API_ID_INVALID = запрос дошёл до Telegram и вернулся ответ (ключи тестовые) — значит всё работает
-if (!out.connected || !(out.reply === "ok" || /API_ID/.test(out.reply))) { console.error("TEST FAILED"); process.exit(1); }
+if (!out.connected || out.events !== "ok" || !out.file || !(out.reply === "ok" || /API_ID/.test(out.reply))) { console.error("TEST FAILED"); process.exit(1); }
 console.log("TEST PASSED");

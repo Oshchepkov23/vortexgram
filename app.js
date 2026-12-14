@@ -1,7 +1,7 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.0.1";
+import * as V from "./voice.js?v=3.0.2";
 
-const TG_URL = "./vendor/telegram.js?v=3.0.1";
+const TG_URL = "./vendor/telegram.js?v=3.0.2";
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -404,10 +404,11 @@ async function command(t) {
   }
   return false;
 }
+async function tgFile(f) { return new TG.CustomFile(f.name, f.size, "", TG.Buffer.from(await f.arrayBuffer())); }
 async function sendFiles(files) {
   for (const f of files) {
     toast("Отправляю " + f.name + "…", 10000);
-    try { await client.sendFile(current.entity, { file: f, caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
+    try { await client.sendFile(current.entity, { file: await tgFile(f), caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
     catch (e) { toast("Ошибка: " + e.message); }
   }
   openChat(current);
@@ -453,7 +454,7 @@ async function stopRecord(send) {
     try { file = new File([await V.encodeOggOpus(out)], "voice.ogg", { type: "audio/ogg" }); }
     catch { file = new File([V.encodeWav(out)], "voice.wav", { type: "audio/wav" }); voiceNote = false; }
     const attributes = voiceNote ? [new TG.Api.DocumentAttributeAudio({ voice: true, duration })] : undefined;
-    await client.sendFile(r.chat.entity, { file, voiceNote, attributes, silent: S.silent });
+    await client.sendFile(r.chat.entity, { file: await tgFile(file), voiceNote, attributes, silent: S.silent });
     toast(voiceNote ? "✅ Голосовое отправлено" : "✅ Отправлено как аудиофайл (браузер не умеет Opus)");
     if (current === r.chat) openChat(r.chat);
   } catch (e) { console.error(e); info("Не отправилось", String(e.message || e)); }
