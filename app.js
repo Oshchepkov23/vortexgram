@@ -1,0 +1,729 @@
+// VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
+import * as V from "./voice.js";
+
+const TG_URL = "https://esm.sh/telegram@2.26.22";
+const QR_URL = "https://esm.sh/qrcode-generator@1.4.4";
+let TG = null; // модуль GramJS
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ================= настройки =================
+const DEF = {
+  apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
+  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true,
+  silent: false, noPreview: false, pinHash: "", pinSalt: "", autolockMin: 0,
+  voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
+  rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
+};
+const S = Object.assign({}, DEF, JSON.parse(localStorage.getItem("vg") || "{}"));
+const save = () => localStorage.setItem("vg", JSON.stringify(S));
+function applyLook() {
+  document.documentElement.style.setProperty("--fs", S.fontSize + "px");
+  document.body.classList.toggle("contrast", !!S.contrast);
+  $("#ghostbtn").style.opacity = S.ghost ? 1 : 0.35;
+}
+
+// ================= мелочи интерфейса =================
+let toastT;
+function toast(t, ms = 2600) { const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms); }
+
+function modal(title, body, buttons = [["OK", true]]) {
+  return new Promise((done) => {
+    const m = document.createElement("div"); m.className = "modal";
+    const box = document.createElement("div"); box.className = "box";
+    box.innerHTML = `<h2>${esc(title)}</h2>`;
+    if (typeof body === "string") { const d = document.createElement("div"); d.style.whiteSpace = "pre-wrap"; d.textContent = body; box.append(d); } else if (body) box.append(body);
+    const bt = document.createElement("div"); bt.className = "btns";
+    buttons.forEach(([label, val, main]) => { const b = document.createElement("button"); b.textContent = label; if (main || val === true) b.className = "main"; b.onclick = () => { m.remove(); done(val); }; bt.append(b); });
+    box.append(bt); m.append(box);
+    m.onclick = (e) => { if (e.target === m) { m.remove(); done(null); } };
+    document.body.append(m);
+    const inp = box.querySelector("input,textarea"); if (inp) setTimeout(() => inp.focus(), 50);
+  });
+}
+const info = (title, text) => modal(title, text);
+async function ask(title, label, { password = false, value = "", multiline = false } = {}) {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap;margin-bottom:.5em">${esc(label)}</div>`;
+  const inp = document.createElement(multiline ? "textarea" : "input");
+  if (multiline) inp.rows = 5; if (password) inp.type = "password"; inp.value = value; inp.autocomplete = "off";
+  d.append(inp);
+  let resolveEnter;
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !multiline) { e.preventDefault(); resolveEnter?.(); } });
+  const p = modal(title, d, [["Отмена", null], ["OK", true]]);
+  resolveEnter = () => document.querySelector(".modal:last-child .btns .main")?.click();
+  return (await p) ? inp.value : null;
+}
+function popMenu(x, y, items) {
+  document.querySelectorAll(".menu").forEach((m) => m.remove());
+  const m = document.createElement("div"); m.className = "menu";
+  for (const [label, fn] of items) { if (!label) continue; const d = document.createElement("div"); d.textContent = label; d.onclick = () => { m.remove(); fn(); }; m.append(d); }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
+  m.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + "px";
+  setTimeout(() => document.addEventListener("click", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("click", off, true); } }, true), 0);
+}
+function onHold(el, fn) {
+  let t;
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fn(e.clientX, e.clientY); });
+  el.addEventListener("touchstart", (e) => { const tt = e.touches[0]; t = setTimeout(() => fn(tt.clientX, tt.clientY), 550); }, { passive: true });
+  ["touchend", "touchmove", "touchcancel"].forEach((ev) => el.addEventListener(ev, () => clearTimeout(t), { passive: true }));
+}
+const COLORS = ["#e17076", "#7bc862", "#e5ca77", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
+function avaEl(el, title, key, url) {
+  el.style.background = url ? `center/cover url(${url})` : COLORS[Math.abs(hash(key)) % COLORS.length];
+  el.textContent = url ? "" : (title || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+}
+function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+function dayLabel(ts) {
+  const d = new Date(ts * 1000), t = new Date(); const y = new Date(); y.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return "Сегодня"; if (d.toDateString() === y.toDateString()) return "Вчера";
+  return d.toLocaleDateString("ru", { day: "numeric", month: "long", year: d.getFullYear() === t.getFullYear() ? undefined : "numeric" });
+}
+function linkify(t) { return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'); }
+const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (премиум|звезд)|перейди по ссылке|код из смс|код подтверждения|скинь код|данные карты|cvv|срочно переведи|nft за|airdrop)/i;
+
+// ================= хранилище сообщений (IndexedDB) =================
+let DB;
+function openDB() {
+  return new Promise((ok, bad) => {
+    const r = indexedDB.open("vortexgram", 1);
+    r.onupgradeneeded = () => { const s = r.result.createObjectStore("msgs", { keyPath: "k" }); s.createIndex("chat", "chat"); s.createIndex("deleted", "deleted"); };
+    r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => bad(r.error);
+  });
+}
+const tx = (mode) => DB.transaction("msgs", mode).objectStore("msgs");
+const idb = (req) => new Promise((ok, bad) => { req.onsuccess = () => ok(req.result); req.onerror = () => bad(req.error); });
+async function dbPut(rec) { return idb(tx("readwrite").put(rec)); }
+async function dbGet(k) { return idb(tx("readonly").get(k)); }
+async function dbChat(chat) { return idb(tx("readonly").index("chat").getAll(chat)); }
+async function dbDeleted() { return idb(tx("readonly").index("deleted").getAll(1)); }
+async function dbClear() { return idb(tx("readwrite").clear()); }
+
+// ================= Telegram =================
+let client, me, ghostTimer;
+const chats = new Map(); // key -> {key, title, entity, dialog, unread, last, date, isUser, ava}
+let current = null, replyTo = null;
+const nameCache = new Map();
+
+function msgKind(m) {
+  const md = m.media; if (!md) return "";
+  const c = md.className;
+  if (c === "MessageMediaPhoto") return "photo";
+  if (c === "MessageMediaDocument" && md.document) {
+    const at = md.document.attributes || [];
+    if (at.some((a) => a.className === "DocumentAttributeAudio" && a.voice)) return "voice";
+    if (at.some((a) => a.className === "DocumentAttributeVideo" && a.roundMessage)) return "round";
+    if (at.some((a) => a.className === "DocumentAttributeSticker")) return "sticker";
+    if (at.some((a) => a.className === "DocumentAttributeVideo")) return "video";
+    if (at.some((a) => a.className === "DocumentAttributeAudio")) return "audio";
+    return "file";
+  }
+  if (c === "MessageMediaGeo" || c === "MessageMediaGeoLive" || c === "MessageMediaVenue") return "geo";
+  if (c === "MessageMediaContact") return "contact";
+  if (c === "MessageMediaPoll") return "poll";
+  if (c === "MessageMediaWebPage") return "";
+  return "media";
+}
+const KIND_LABEL = { photo: "🖼 Фото", voice: "🎤 Голосовое", round: "⏺ Кружок", sticker: "🙂 Стикер", video: "🎬 Видео", audio: "🎵 Аудио", file: "📎 Файл", geo: "📍 Место", contact: "👤 Контакт", poll: "📊 Опрос", media: "📎 Медиа" };
+function fileName(m) { const a = m.media?.document?.attributes?.find((x) => x.className === "DocumentAttributeFilename"); return a?.fileName || ""; }
+function storeKey(m) { const p = m.peerId; return p && p.className === "PeerChannel" ? `c:${p.channelId}:${m.id}` : `p:${m.id}`; }
+const chatKeyOf = (m) => String(m.chatId);
+
+async function senderName(m) {
+  if (m.out) return "Я";
+  const id = String(m.senderId ?? "");
+  if (nameCache.has(id)) return nameCache.get(id);
+  let n = "";
+  try { const s = m.sender || (await m.getSender()); n = s ? (s.title || [s.firstName, s.lastName].filter(Boolean).join(" ") || s.username || "") : ""; } catch { /* ignore */ }
+  nameCache.set(id, n); return n;
+}
+
+async function remember(m, chat) {
+  if (!S.saveDeleted || !m || m.className !== "Message") return;
+  const k = storeKey(m), old = await dbGet(k);
+  const rec = { k, chat: chat ?? chatKeyOf(m), id: m.id, text: m.message || "", out: !!m.out, date: m.date, kind: msgKind(m),
+    fname: fileName(m), from: old?.from || (await senderName(m)), deleted: old?.deleted || 0, edits: old?.edits || [] };
+  if (old && old.text !== rec.text && old.text) rec.edits = [...rec.edits, old.text].slice(-10);
+  await dbPut(rec);
+}
+
+async function loadTG() {
+  if (TG) return TG;
+  toast("Загружаю модуль Telegram…", 8000);
+  TG = await import(TG_URL);
+  return TG;
+}
+
+function makeClient() {
+  const { TelegramClient, sessions, extensions } = TG;
+  const opts = { connectionRetries: 5, useWSS: true, deviceModel: "VortexGram Web", systemVersion: navigator.platform || "Web", appVersion: "3.0", langCode: "ru", systemLangCode: "ru" };
+  if (extensions?.PromisedWebSockets) opts.networkSocket = extensions.PromisedWebSockets;
+  return new TelegramClient(new sessions.StringSession(S.session || ""), Number(S.apiId), S.apiHash, opts);
+}
+
+// ---------- вход ----------
+function b64url(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+
+async function drawQR(el, text) {
+  const mod = await import(QR_URL); const qrcode = mod.default || mod;
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  const n = q.getModuleCount(), c = document.createElement("canvas"), px = 10; c.width = c.height = n * px;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(k * px, r * px, px, px);
+  c.style.width = c.style.height = "100%"; el.replaceChildren(c);
+}
+
+async function loginScreen() {
+  const L = $("#login"); L.classList.remove("hidden");
+  if (!S.apiId || !S.apiHash) {
+    L.innerHTML = `<div class="card"><div class="logo">VortexGram</div>
+      <div>Первый запуск. Нужны <b>api_id</b> и <b>api_hash</b> с сайта <b>my.telegram.org</b> → API development tools (те же, что в VortexGram на Fedora).</div>
+      <input id="aid" inputmode="numeric" placeholder="api_id (цифры)"><input id="ahash" placeholder="api_hash (32 символа)" autocomplete="off">
+      <button class="main" id="asave">Дальше</button>
+      <div class="hint" style="color:var(--dim);font-size:.8em">Они хранятся только на этом устройстве.</div></div>`;
+    await new Promise((ok) => ($("#asave").onclick = () => {
+      const id = $("#aid").value.trim(), h = $("#ahash").value.trim();
+      if (!/^\d{3,12}$/.test(id) || !/^[0-9a-f]{32}$/i.test(h)) return toast("Проверь: api_id — цифры, api_hash — 32 символа");
+      S.apiId = id; S.apiHash = h; save(); ok();
+    }));
+  }
+  L.innerHTML = `<div class="card"><div class="logo">VortexGram</div>
+    <div id="qr"></div>
+    <div>На телефоне: <b>Telegram → Настройки → Устройства → Подключить устройство</b> и наведи камеру на квадрат.</div>
+    <div class="hint" style="color:var(--dim);font-size:.85em">QR сам обновляется — не спеши.</div>
+    <button id="byphone">Войти по номеру телефона</button>
+    <button id="resetapi" class="flat" style="font-size:.8em;color:var(--dim)">Сменить api_id / api_hash</button></div>`;
+  $("#resetapi").onclick = () => { S.apiId = S.apiHash = ""; save(); location.reload(); };
+  await loadTG();
+  client = makeClient();
+  await client.connect();
+  let mode = "qr";
+  $("#byphone").onclick = () => { mode = "phone"; location.hash = "phone"; location.reload(); };
+  if (location.hash === "#phone") mode = "phone";
+  if (mode === "phone") {
+    history.replaceState(null, "", location.pathname);
+    $("#qr").classList.add("hidden"); $("#byphone").classList.add("hidden");
+    await client.start({
+      phoneNumber: async () => ((await ask("Вход", "Номер телефона в формате +380…")) || "").replace(/[^\d+]/g, ""),
+      phoneCode: async () => ((await ask("Код", "Код из Telegram — САМЫЙ ПОСЛЕДНИЙ (5 цифр).\nНикому его не пересылай.")) || "").replace(/\D/g, ""),
+      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return /FLOOD|expired|cancel/i.test(String(e.message || e)); },
+    });
+  } else {
+    await client.signInUserWithQrCode({ apiId: Number(S.apiId), apiHash: S.apiHash }, {
+      qrCode: async (code) => { await drawQR($("#qr"), "tg://login?token=" + b64url(code.token)); },
+      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return true; },
+    });
+  }
+  S.session = client.session.save(); save();
+  L.classList.add("hidden");
+}
+
+// ---------- запуск ----------
+async function boot() {
+  applyLook();
+  await openDB();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (S.pinHash) await lockScreen();
+  try {
+    if (!S.session || !S.apiId) await loginScreen();
+    else {
+      await loadTG(); client = makeClient(); await client.connect();
+      if (!(await client.checkAuthorization())) { S.session = ""; save(); return location.reload(); }
+    }
+  } catch (e) {
+    console.error(e);
+    return info("Не получилось подключиться", String(e.message || e) + "\n\nПроверь интернет и обнови страницу.");
+  }
+  me = await client.getMe();
+  $("#app").classList.remove("hidden");
+  bindUI();
+  client.addEventHandler(onNew, new TG.events.NewMessage({}));
+  client.addEventHandler(onRaw, new TG.events.Raw({}));
+  setGhost(S.ghost, true);
+  await loadChats();
+  toast(`✅ Вошёл как ${me.firstName || me.username || ""}`);
+}
+
+async function loadChats() {
+  const dialogs = await client.getDialogs({ limit: 150 });
+  for (const d of dialogs) {
+    const key = String(d.id);
+    const c = chats.get(key) || { key };
+    Object.assign(c, { title: d.title || d.name || "Без имени", entity: d.entity, unread: d.unreadCount || 0, pinned: d.pinned,
+      last: d.message ? (d.message.message || KIND_LABEL[msgKind(d.message)] || "") : "", lastOut: d.message?.out, date: d.date || d.message?.date || 0, isUser: d.isUser });
+    chats.set(key, c);
+  }
+  renderChats();
+  for (const c of chats.values()) { if (c.ava === undefined) { c.ava = null; loadAva(c); await sleep(40); } }
+}
+async function loadAva(c) {
+  try { const b = await client.downloadProfilePhoto(c.entity, { isBig: false }); if (b && b.length) { c.ava = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); renderChats(); if (current === c) avaEl($("#cava"), c.title, c.key, c.ava); } } catch { /* нет фото */ }
+}
+
+let renderQueued = false;
+function renderChats() {
+  if (renderQueued) return; renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    const q = $("#search").value.trim().toLowerCase();
+    const list = [...chats.values()].filter((c) => !S.hidden.includes(c.key) || q === "#скрытые")
+      .filter((c) => !q || q === "#скрытые" || c.title.toLowerCase().includes(q))
+      .sort((a, b) => (b.pinned - a.pinned) || (b.date - a.date));
+    const box = $("#chats"); box.replaceChildren();
+    for (const c of list) {
+      const d = document.createElement("div"); d.className = "chat" + (current === c ? " active" : "");
+      d.innerHTML = `<div class="ava"></div><div class="mid"><div class="t">${c.pinned ? "📌 " : ""}${esc(c.title)}</div><div class="l">${c.lastOut ? "Вы: " : ""}${esc(c.last).slice(0, 80)}</div></div>
+        <div class="r">${c.date ? fmtTime(c.date) : ""}${c.unread ? `<br><span class="badge">${c.unread}</span>` : ""}</div>`;
+      avaEl(d.querySelector(".ava"), c.title, c.key, c.ava);
+      d.onclick = () => openChat(c);
+      onHold(d, (x, y) => popMenu(x, y, [
+        [S.hidden.includes(c.key) ? "👁 Показать чат" : "🙈 Скрыть чат", () => { S.hidden = S.hidden.includes(c.key) ? S.hidden.filter((k) => k !== c.key) : [...S.hidden, c.key]; save(); renderChats(); toast("Скрытые чаты: напиши #скрытые в поиске"); }],
+        ["✔ Прочитать (даже в режиме призрака)", () => markRead(c, true)],
+      ]));
+      box.append(d);
+    }
+  });
+}
+
+// ---------- чат ----------
+async function openChat(c) {
+  current = c; replyTo = null; $("#replybar").classList.add("hidden");
+  document.body.classList.add("inchat");
+  ["#chathead", "#msgs", "#inputbar"].forEach((s) => $(s).classList.remove("hidden")); $("#emptychat").classList.add("hidden");
+  $("#ctitle").textContent = c.title; $("#csub").textContent = "загрузка…"; avaEl($("#cava"), c.title, c.key, c.ava);
+  renderChats();
+  $("#msgs").innerHTML = "";
+  let list = [];
+  try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = "ошибка: " + e.message; return; }
+  if (current !== c) return;
+  for (const m of list) await remember(m, c.key);
+  await renderMessages(c, list);
+  $("#csub").textContent = c.isUser ? (S.ghost ? "👻 ты невидимка" : "") : "";
+  if (!S.noRead && !S.ghost) markRead(c);
+}
+async function markRead(c, force = false) {
+  if (!force && (S.noRead || S.ghost)) return;
+  try { await client.markAsRead(c.entity); c.unread = 0; renderChats(); if (force) toast("Прочитано"); } catch { /* ignore */ }
+}
+
+async function renderMessages(c, list) {
+  const server = list.filter((m) => m.className === "Message").map((m) => ({ m, id: m.id, date: m.date }));
+  const ids = new Set(server.map((x) => x.id));
+  let extra = [];
+  if (S.saveDeleted) extra = (await dbChat(c.key)).filter((r) => r.deleted && !ids.has(r.id) && server.length && r.date >= server[server.length - 1].date).map((r) => ({ r, id: r.id, date: r.date }));
+  const all = [...server, ...extra].sort((a, b) => a.date - b.date || a.id - b.id);
+  const box = $("#msgs"); box.replaceChildren();
+  let lastDay = "";
+  for (const it of all) {
+    const dl = dayLabel(it.date); if (dl !== lastDay) { lastDay = dl; const d = document.createElement("div"); d.className = "day"; d.innerHTML = `<span>${esc(dl)}</span>`; box.append(d); }
+    box.append(await bubble(c, it.m, it.r || (it.m ? await dbGet(storeKey(it.m)) : null)));
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function bubble(c, m, rec) {
+  const out = m ? m.out : rec.out, text = m ? m.message || "" : rec.text, date = m ? m.date : rec.date, kind = m ? msgKind(m) : rec.kind;
+  const row = document.createElement("div"); row.className = "row" + (out ? " out" : ""); row.dataset.id = m ? m.id : rec.id;
+  const b = document.createElement("div"); b.className = "bub" + (rec?.deleted ? " deleted" : "");
+  let html = "";
+  if (!out && !c.isUser) html += `<div class="from">${esc(m ? await senderName(m) : rec.from)}</div>`;
+  if (m?.replyTo?.replyToMsgId) { const q = await dbGet(m.peerId?.className === "PeerChannel" ? `c:${m.peerId.channelId}:${m.replyTo.replyToMsgId}` : `p:${m.replyTo.replyToMsgId}`); html += `<div class="quote">${esc(q ? (q.text || KIND_LABEL[q.kind] || "") : "ответ на сообщение").slice(0, 90)}</div>`; }
+  for (const e of rec?.edits || []) html += `<div class="was">было: ${esc(e)}</div>`;
+  if (kind) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
+  if (text) html += `<div class="txt">${linkify(text)}</div>`;
+  if (!out && SUSPICIOUS.test(text)) html += `<div style="color:var(--red);font-size:.8em">⚠ Похоже на мошенничество — не переходи по ссылкам и не давай коды!</div>`;
+  html += `<div class="meta">${rec?.deleted ? "🗑 удалено · " : ""}${rec?.edits?.length ? "изменено · " : ""}${fmtTime(date)}</div>`;
+  b.innerHTML = html;
+  const dl = b.querySelector("[data-dl]");
+  if (dl) dl.onclick = () => openMedia(m, kind, b, dl);
+  if (m && kind === "photo") openMedia(m, kind, b, dl, true);
+  onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
+  row.append(b); return row;
+}
+
+const mediaCache = new Map();
+async function openMedia(m, kind, b, btn, auto = false) {
+  try {
+    if (btn) btn.textContent = "…";
+    let url = mediaCache.get(storeKey(m));
+    if (!url) {
+      const size = Number(m.media?.document?.size ?? 0);
+      if (auto && size > 3e6) { if (btn) btn.textContent = "Открыть"; return; }
+      const buf = await client.downloadMedia(m, {});
+      const mime = kind === "photo" ? "image/jpeg" : m.media?.document?.mimeType || "application/octet-stream";
+      url = URL.createObjectURL(new Blob([buf], { type: mime })); mediaCache.set(storeKey(m), url);
+    }
+    if (kind === "photo") { const img = document.createElement("img"); img.src = url; img.onclick = () => window.open(url); b.querySelector(".media")?.replaceWith(img); }
+    else if (kind === "voice" || kind === "audio") { const a = document.createElement("audio"); a.controls = true; a.src = url; a.style.width = "100%"; b.querySelector(".media")?.replaceWith(a); a.play().catch(() => {}); }
+    else if (kind === "video" || kind === "round") { const v = document.createElement("video"); v.controls = true; v.playsInline = true; v.src = url; v.style.maxWidth = "100%"; if (kind === "round") v.style.borderRadius = "50%"; b.querySelector(".media")?.replaceWith(v); }
+    else { const a = document.createElement("a"); a.href = url; a.download = fileName(m) || "file"; a.textContent = "💾 Сохранить " + (fileName(m) || "файл"); b.querySelector(".media")?.replaceWith(a); }
+  } catch (e) { if (btn) btn.textContent = "Ошибка"; console.error(e); }
+}
+
+function msgMenu(x, y, c, m, text, rec) {
+  popMenu(x, y, [
+    m && ["↩ Ответить", () => { replyTo = m.id; $("#replytext").textContent = "Ответ: " + (text || "медиа").slice(0, 60); $("#replybar").classList.remove("hidden"); $("#input").focus(); }],
+    text && ["📋 Копировать", () => navigator.clipboard.writeText(text).then(() => toast("Скопировано"))],
+    text && ["🔊 Прочитать вслух", () => speak(text)],
+    text && ["🌐 Перевести (ИИ)", () => aiDo("Переведи на русский язык. Только перевод.", text, "Перевод")],
+    text && !m?.out && ["🛡 Проверить на мошенничество (ИИ)", () => aiDo("Это сообщение мошенническое? Ответь коротко: да/нет/возможно и почему, 2-3 предложения.", text, "Проверка")],
+    m && ["⭐ В Избранное", () => client.forwardMessages("me", { messages: [m.id], fromPeer: c.entity }).then(() => toast("Сохранено в Избранное"))],
+    m && m.out && ["🗑 Удалить у всех", async () => { if (await modal("Удалить?", "Сообщение удалится у всех.", [["Нет", false], ["Удалить", true]])) { await client.deleteMessages(c.entity, [m.id], { revoke: true }); openChat(c); } }],
+  ]);
+}
+
+function speak(t) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = /[a-z]/i.test(t) && !/[а-яіїє]/i.test(t) ? "en-US" : "ru-RU"; speechSynthesis.speak(u); }
+
+// ---------- отправка ----------
+async function sendText() {
+  const inp = $("#input"), t = inp.value.trim(); if (!t || !current) return;
+  if (t.startsWith("/") && (await command(t))) { inp.value = ""; autosize(); return; }
+  inp.value = ""; autosize();
+  try {
+    await client.sendMessage(current.entity, { message: t, replyTo: replyTo || undefined, silent: S.silent, linkPreview: !S.noPreview });
+    replyTo = null; $("#replybar").classList.add("hidden"); openChat(current);
+  } catch (e) { toast("Не отправилось: " + e.message); inp.value = t; }
+}
+async function command(t) {
+  const [cmd, ...rest] = t.split(" "); const arg = rest.join(" ");
+  if (cmd === "/help") { info("Команды", "/sum — ИИ-пересказ чата\n/tr текст — перевести\n/say текст — прочитать вслух\n/ghost — режим призрака вкл/выкл\n/lock — заблокировать\n/burn 30 текст — сообщение удалится через 30 сек"); return true; }
+  if (cmd === "/sum") { summarize(); return true; }
+  if (cmd === "/tr") { aiDo("Переведи. Если текст русский — на английский, иначе на русский. Только перевод.", arg, "Перевод"); return true; }
+  if (cmd === "/say") { speak(arg); return true; }
+  if (cmd === "/ghost") { setGhost(!S.ghost); return true; }
+  if (cmd === "/lock") { lockNow(); return true; }
+  if (cmd === "/burn") {
+    const sec = parseInt(rest[0]) || 30, txt = rest.slice(1).join(" "); if (!txt) return true;
+    const m = await client.sendMessage(current.entity, { message: txt }); const c = current;
+    toast(`🔥 Удалится через ${sec} сек`); setTimeout(() => client.deleteMessages(c.entity, [m.id], { revoke: true }).then(() => current === c && openChat(c)), sec * 1000);
+    openChat(c); return true;
+  }
+  return false;
+}
+async function sendFiles(files) {
+  for (const f of files) {
+    toast("Отправляю " + f.name + "…", 10000);
+    try { await client.sendFile(current.entity, { file: f, caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
+    catch (e) { toast("Ошибка: " + e.message); }
+  }
+  openChat(current);
+}
+
+let typingAt = 0;
+function onTyping() {
+  autosize();
+  if (S.noTyping || S.ghost || !current || Date.now() - typingAt < 5000) return;
+  typingAt = Date.now();
+  client.invoke(new TG.Api.messages.SetTyping({ peer: current.entity, action: new TG.Api.SendMessageTypingAction() })).catch(() => {});
+}
+function autosize() { const i = $("#input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 200) + "px"; }
+
+// ---------- голосовые с эффектом ----------
+let rec = null;
+async function toggleRecord() {
+  if (!current) return;
+  if (rec) return stopRecord(true);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { return info("Микрофон", "Разреши доступ к микрофону: Настройки iPad → Safari → Микрофон → Разрешить (или нажми «Разрешить» в окне браузера)."); }
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec = { mr, chunks, stream, t0: Date.now(), chat: current };
+  rec.timer = setInterval(() => { const s = Math.floor((Date.now() - rec.t0) / 1000); $("#rectime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 300);
+  mr.start(250);
+  $("#input").classList.add("hidden"); $("#recbar").classList.remove("hidden"); $("#recvoice").textContent = "голос: " + S.voicePreset; $("#mic").textContent = "⏹";
+}
+async function stopRecord(send) {
+  const r = rec; rec = null; clearInterval(r.timer);
+  $("#input").classList.remove("hidden"); $("#recbar").classList.add("hidden"); $("#mic").textContent = "🎙";
+  const done = new Promise((ok) => (r.mr.onstop = ok)); r.mr.stop(); await done; r.stream.getTracks().forEach((t) => t.stop());
+  if (!send) return toast("Запись отменена");
+  const blob = new Blob(r.chunks, { type: r.mr.mimeType });
+  toast("🎭 Накладываю эффект…", 10000);
+  try {
+    const raw = await V.decodeToMono(blob);
+    if (raw.length < V.SR / 2) return toast("Слишком короткое");
+    const out = V.processVoice(raw, voiceParams());
+    const duration = Math.round(out.length / V.SR);
+    let file, voiceNote = true;
+    try { file = new File([await V.encodeOggOpus(out)], "voice.ogg", { type: "audio/ogg" }); }
+    catch { file = new File([V.encodeWav(out)], "voice.wav", { type: "audio/wav" }); voiceNote = false; }
+    const attributes = voiceNote ? [new TG.Api.DocumentAttributeAudio({ voice: true, duration })] : undefined;
+    await client.sendFile(r.chat.entity, { file, voiceNote, attributes, silent: S.silent });
+    toast(voiceNote ? "✅ Голосовое отправлено" : "✅ Отправлено как аудиофайл (браузер не умеет Opus)");
+    if (current === r.chat) openChat(r.chat);
+  } catch (e) { console.error(e); info("Не отправилось", String(e.message || e)); }
+}
+function voiceParams(name = S.voicePreset) {
+  if (name === "⚙ Свои настройки") return { ...V.DEFAULT, ...S.voiceCustom };
+  if (name.startsWith("★ ")) return { ...V.DEFAULT, ...(S.userVoices[name.slice(2)] || {}) };
+  return { ...V.DEFAULT, ...(V.PRESETS[name] || {}) };
+}
+
+async function voiceDialog() {
+  const d = document.createElement("div");
+  const names = [...Object.keys(V.PRESETS), ...Object.keys(S.userVoices).map((k) => "★ " + k), "⚙ Свои настройки"];
+  d.innerHTML = `<div class="hint">Голосовые из VortexGram (кнопка 🎙) уходят с этим голосом. Звонки в браузере менять нельзя — для звонков используй VortexVoice на Fedora.</div>
+    <div class="list" id="vl" style="max-height:30vh;overflow:auto;margin:.6em 0;background:var(--bg);border-radius:12px;padding:.3em"></div>
+    <div id="vs"></div>
+    <div style="display:flex;gap:.5em;flex-wrap:wrap;margin-top:.6em"><button id="vtest">🎧 Проверить (запись 4 сек)</button><button id="vsave">💾 Сохранить как мой голос</button></div>`;
+  const vl = d.querySelector("#vl"), vs = d.querySelector("#vs");
+  const SL = [["pitch", "Высота (полутоны)", -12, 12], ["robot", "Робот", 0, 100], ["ring", "Металл", 0, 100], ["dist", "Хрип", 0, 100], ["echo", "Эхо", 0, 100], ["reverb", "Зал", 0, 100], ["vibrato", "Дрожание", 0, 100], ["wobble", "Покачивание", 0, 100], ["gain", "Громкость", 20, 200]];
+  const drawList = () => { vl.replaceChildren(...names.map((n) => { const it = document.createElement("div"); it.className = "it" + (n === S.voicePreset ? " sel" : ""); it.textContent = n; it.onclick = () => { S.voicePreset = n; save(); drawList(); drawSliders(); }; return it; })); };
+  const drawSliders = () => {
+    const p = voiceParams(); vs.replaceChildren();
+    for (const [k, label, lo, hi] of SL) {
+      const w = document.createElement("div"); w.className = "field"; w.innerHTML = `<div>${label}: <b>${p[k]}</b></div><input type="range" min="${lo}" max="${hi}" value="${p[k]}">`;
+      const r = w.querySelector("input"); r.oninput = () => { w.querySelector("b").textContent = r.value; S.voiceCustom = { ...voiceParams(), [k]: Number(r.value) }; if (S.voicePreset !== "⚙ Свои настройки") { S.voicePreset = "⚙ Свои настройки"; drawList(); } save(); };
+      vs.append(w);
+    }
+    const sel = document.createElement("select"); sel.innerHTML = V.BANDS.map((b) => `<option ${b === p.band ? "selected" : ""}>${b}</option>`).join("");
+    sel.onchange = () => { S.voiceCustom = { ...voiceParams(), band: sel.value }; S.voicePreset = "⚙ Свои настройки"; save(); drawList(); };
+    const w = document.createElement("div"); w.className = "field"; w.append("Фильтр: ", sel); vs.append(w);
+  };
+  drawList(); drawSliders();
+  d.querySelector("#vtest").onclick = async (ev) => {
+    const btn = ev.target; let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast("Нет доступа к микрофону"); }
+    const mr = new MediaRecorder(stream), ch = []; mr.ondataavailable = (e) => ch.push(e.data); mr.start();
+    btn.textContent = "🔴 Говори…"; await sleep(4000);
+    const stop = new Promise((ok) => (mr.onstop = ok)); mr.stop(); await stop; stream.getTracks().forEach((t) => t.stop());
+    btn.textContent = "🎭 Обработка…";
+    const out = V.processVoice(await V.decodeToMono(new Blob(ch, { type: mr.mimeType })), voiceParams());
+    const a = new Audio(URL.createObjectURL(V.encodeWav(out))); a.play(); btn.textContent = "🎧 Проверить (запись 4 сек)";
+  };
+  d.querySelector("#vsave").onclick = async () => { const n = await ask("Мой голос", "Название:"); if (n) { S.userVoices[n] = voiceParams(); S.voicePreset = "★ " + n; names.splice(names.length - 1, 0, "★ " + n); save(); drawList(); toast("Сохранено"); } };
+  await modal("🎭 Изменение голоса", d, [["Готово", true]]);
+}
+
+// ---------- события ----------
+const lastAuto = new Map();
+async function onNew(ev) {
+  const m = ev.message; if (!m) return;
+  const key = chatKeyOf(m);
+  await remember(m, key);
+  let c = chats.get(key);
+  if (!c) { try { const ent = await client.getEntity(m.peerId); c = { key, title: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || "Чат", entity: ent, unread: 0, isUser: ent.className === "User" }; chats.set(key, c); loadAva(c); } catch { return; } }
+  c.last = m.message || KIND_LABEL[msgKind(m)] || ""; c.lastOut = m.out; c.date = m.date;
+  if (!m.out && current !== c) c.unread = (c.unread || 0) + 1;
+  renderChats();
+  if (current === c) {
+    const box = $("#msgs"), near = box.scrollHeight - box.scrollTop - box.clientHeight < 200;
+    if (!box.querySelector(`.row[data-id="${m.id}"]`)) { box.append(await bubble(c, m, await dbGet(storeKey(m)))); if (near || m.out) box.scrollTop = box.scrollHeight; }
+    if (!m.out && !S.noRead && !S.ghost && !document.hidden) markRead(c);
+  }
+  if (!m.out) {
+    if (S.notifyNew && (document.hidden || current !== c) && !S.hidden.includes(key)) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
+    autoReply(c, m);
+  }
+}
+async function autoReply(c, m) {
+  const text = (m.message || "").toLowerCase();
+  for (const r of S.rules) {
+    if (!r.on) continue;
+    if (r.privateOnly && !c.isUser) continue;
+    if (r.who && !c.title.toLowerCase().includes(r.who.toLowerCase())) continue;
+    if (r.trigger && !r.trigger.toLowerCase().split("|").some((t) => t.trim() && text.includes(t.trim()))) continue;
+    const k = c.key + "|" + r.reply; if (Date.now() - (lastAuto.get(k) || 0) < (r.cooldown || 10) * 60000) continue;
+    lastAuto.set(k, Date.now());
+    await sleep(1500 + Math.random() * 2000);
+    await client.sendMessage(c.entity, { message: r.reply, replyTo: m.id }).catch(() => {});
+    toast(`🤖 Автоответ → ${c.title}`); break;
+  }
+}
+async function onRaw(u) {
+  const A = TG.Api;
+  try {
+    if (u instanceof A.UpdateDeleteMessages || u instanceof A.UpdateDeleteChannelMessages) {
+      const pref = u instanceof A.UpdateDeleteChannelMessages ? `c:${u.channelId}:` : "p:";
+      for (const id of u.messages) {
+        const r = await dbGet(pref + id); if (!r || r.deleted) continue;
+        r.deleted = 1; await dbPut(r);
+        const c = chats.get(r.chat);
+        if (S.notifyDeleted && !r.out) toast(`🗑 ${c?.title || "Кто-то"} удалил: ${(r.text || KIND_LABEL[r.kind] || "").slice(0, 60)}`, 5000);
+        if (current && current.key === r.chat) { const row = $(`#msgs .row[data-id="${id}"] .bub`); if (row) { row.classList.add("deleted"); const meta = row.querySelector(".meta"); if (meta) meta.textContent = "🗑 удалено · " + meta.textContent; } }
+      }
+    } else if (u instanceof A.UpdateEditMessage || u instanceof A.UpdateEditChannelMessage) {
+      const m = u.message; if (!m || m.className !== "Message") return;
+      const old = await dbGet(storeKey(m));
+      await remember(m);
+      if (old && old.text && old.text !== m.message && !m.out && S.notifyDeleted) toast(`✏️ Изменено: было «${old.text.slice(0, 40)}»`, 5000);
+      if (current && current.key === chatKeyOf(m)) { const row = $(`#msgs .row[data-id="${m.id}"]`); if (row) row.replaceWith(await bubble(current, m, await dbGet(storeKey(m)))); }
+    }
+  } catch (e) { console.warn(e); }
+}
+function notifyOS(title, body) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try { new Notification(title, { body: body.slice(0, 120), icon: "icon-192.png", silent: false }); } catch { /* iOS */ }
+}
+
+// ---------- призрак ----------
+function setGhost(on, quiet = false) {
+  S.ghost = on; save(); applyLook(); clearInterval(ghostTimer);
+  if (on) {
+    const off = () => client.invoke(new TG.Api.account.UpdateStatus({ offline: true })).catch(() => {});
+    off(); ghostTimer = setInterval(off, 20000);
+  } else client.invoke(new TG.Api.account.UpdateStatus({ offline: false })).catch(() => {});
+  if (!quiet) toast(on ? "👻 Призрак: ты офлайн, «прочитано» и «печатает» не отправляются" : "Призрак выключен");
+}
+
+// ---------- ИИ ----------
+async function ai(system, text) {
+  if (!S.aiKey) { await info("ИИ", "Впиши ключ Anthropic API: ☰ → Настройки → Ключ ИИ.\nБез ключа остальные функции работают."); return null; }
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": S.aiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+    body: JSON.stringify({ model: S.aiModel, max_tokens: 1200, system, messages: [{ role: "user", content: text }] }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
+  return j.content.map((x) => x.text || "").join("");
+}
+async function aiDo(system, text, title) {
+  try { toast("🤖 Думаю…", 15000); const res = await ai(system, text); if (res) { $("#toast").classList.add("hidden"); const b = await modal(title, res, [["🔊 Вслух", "say"], ["OK", true]]); if (b === "say") speak(res); } }
+  catch (e) { info("Ошибка ИИ", String(e.message || e)); }
+}
+async function summarize() {
+  if (!current) return;
+  const list = await client.getMessages(current.entity, { limit: 80 });
+  const lines = []; for (const m of [...list].reverse()) if (m.message) lines.push(`${await senderName(m)}: ${m.message}`);
+  aiDo("Кратко перескажи переписку по-русски: главное, договорённости, вопросы ко мне. Списком, просто и понятно.", lines.join("\n") || "(пусто)", "📰 Пересказ чата");
+}
+
+// ---------- диалоги меню ----------
+function checks(defs) {
+  const d = document.createElement("div");
+  for (const [k, label, hint] of defs) { const l = document.createElement("label"); l.className = "ck"; l.innerHTML = `<input type="checkbox" ${S[k] ? "checked" : ""}><span>${label}${hint ? `<br><span class="hint">${hint}</span>` : ""}</span>`; l.querySelector("input").onchange = (e) => { S[k] = e.target.checked; save(); if (k === "ghost") setGhost(S.ghost); applyLook(); }; d.append(l); }
+  return d;
+}
+function privacyDialog() {
+  const d = checks([
+    ["ghost", "👻 Призрак", "Ты всегда офлайн, не видно «печатает» и «прочитано»"],
+    ["noRead", "🙈 Читать без отметки «прочитано»", "Собеседник не увидит две галочки"],
+    ["noTyping", "⌨ Не показывать «печатает…»", ""],
+    ["saveDeleted", "🗑 Сохранять удалённые и изменённые сообщения", "Пока VortexGram открыт или был открыт, когда они пришли"],
+    ["notifyDeleted", "🔔 Сообщать, когда кто-то удалил или изменил сообщение", ""],
+    ["notifyNew", "🔔 Уведомления о новых сообщениях", "На iPad — только если VortexGram добавлен на экран «Домой»"],
+    ["silent", "🔕 Отправлять без звука", "У получателя не будет звука уведомления"],
+    ["noPreview", "🔗 Без превью ссылок", ""],
+  ]);
+  const pin = document.createElement("div"); pin.className = "field";
+  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" inputmode="numeric" placeholder="${S.pinHash ? "PIN установлен — впиши новый или оставь пустым" : "Новый PIN (пусто — без замка)"}" style="margin:.4em 0">
+    <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
+    ${S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать PIN</button>' : ""}`;
+  d.append(pin);
+  pin.querySelector("#pinoff")?.addEventListener("click", () => { S.pinHash = ""; save(); toast("PIN убран"); });
+  return modal("Приватность и защита", d, [["Готово", true]]).then(async () => {
+    const v = d.querySelector("#pinnew").value.trim(); S.autolockMin = Math.max(0, parseInt(d.querySelector("#al").value) || 0);
+    if (v) { S.pinSalt = crypto.randomUUID(); S.pinHash = await pinHash(v, S.pinSalt); toast("🔒 PIN установлен"); }
+    save();
+    if (S.notifyNew && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  });
+}
+function rulesDialog() {
+  const d = document.createElement("div");
+  const draw = () => {
+    d.innerHTML = `<div class="hint">Автоответ срабатывает, пока VortexGram открыт. Слова-триггеры через | (например: привет|ку). Пусто = на любое сообщение.</div>`;
+    S.rules.forEach((r, i) => {
+      const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.6em";
+      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(r.who || "Все")}</b> · на «${esc(r.trigger || "любое")}» → «${esc(r.reply)}»<br><span class="hint">${r.privateOnly ? "только личные" : "везде"}, не чаще раза в ${r.cooldown} мин</span></span></label><button>Удалить</button>`;
+      w.querySelector("input").onchange = (e) => { r.on = e.target.checked; save(); };
+      w.querySelector("button").onclick = () => { S.rules.splice(i, 1); save(); draw(); };
+      d.append(w);
+    });
+    const add = document.createElement("button"); add.className = "main"; add.textContent = "+ Новое правило";
+    add.onclick = async () => {
+      const who = await ask("Кому отвечать", "Часть имени чата (пусто — всем):"); if (who === null) return;
+      const trigger = await ask("На что отвечать", "Слова через | (пусто — на любое сообщение):"); if (trigger === null) return;
+      const reply = await ask("Ответ", "Текст автоответа:", { multiline: true }); if (!reply) return;
+      S.rules.push({ on: true, who: who.trim(), trigger: trigger.trim(), reply, privateOnly: true, cooldown: 10 }); save(); draw();
+    };
+    d.append(add);
+  };
+  draw();
+  return modal("🤖 Автоответы", d, [["Готово", true]]);
+}
+async function deletedDialog() {
+  const list = (await dbDeleted()).sort((a, b) => b.date - a.date).slice(0, 200);
+  const d = document.createElement("div");
+  if (!list.length) d.textContent = "Пока ничего не удаляли. VortexGram запоминает сообщения, пока он открыт.";
+  for (const r of list) { const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.5em .7em";
+    w.innerHTML = `<div class="hint">${esc(chats.get(r.chat)?.title || "чат")} · ${esc(r.from)} · ${dayLabel(r.date)} ${fmtTime(r.date)}</div><div style="color:var(--red)">${esc(r.text || KIND_LABEL[r.kind] || "")}</div>`; d.append(w); }
+  return modal("🗑 Удалённые сообщения", d, [["Очистить память", "clear"], ["OK", true]]).then(async (v) => { if (v === "clear" && (await modal("Очистить?", "Удалить из памяти VortexGram все сохранённые сообщения?", [["Нет", false], ["Да", true]]))) { await dbClear(); toast("Очищено"); } });
+}
+function settingsDialog() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="14" max="34" value="${S.fontSize}"></div>`;
+  d.append(checks([["contrast", "◐ Высокий контраст (жёлтый на чёрном)", "Для плохого зрения"]]));
+  const ai = document.createElement("div"); ai.className = "field";
+  ai.innerHTML = `<b>🤖 Ключ ИИ (Anthropic API)</b><div class="hint">Для пересказа, перевода и проверки на мошенников. Хранится только на этом устройстве.</div>
+    <input id="aik" type="password" placeholder="${S.aiKey ? "ключ сохранён — впиши новый, чтобы заменить" : "sk-ant-…"}" autocomplete="off">`;
+  d.append(ai);
+  const acc = document.createElement("div"); acc.className = "field";
+  acc.innerHTML = `<b>Аккаунт:</b> ${esc([me?.firstName, me?.lastName].filter(Boolean).join(" "))} ${me?.username ? "@" + esc(me.username) : ""}<br><button id="logout" style="margin-top:.4em">🚪 Выйти из аккаунта на этом устройстве</button>`;
+  d.append(acc);
+  d.querySelector("#fs").oninput = (e) => { S.fontSize = Number(e.target.value); d.querySelector("#fsv").textContent = S.fontSize; save(); applyLook(); };
+  d.querySelector("#logout").onclick = async () => { if (await modal("Выйти?", "VortexGram выйдет из Telegram на этом устройстве.", [["Нет", false], ["Выйти", true]])) { try { await client.invoke(new TG.Api.auth.LogOut()); } catch { /* */ } S.session = ""; save(); await dbClear(); location.reload(); } };
+  return modal("⚙ Настройки", d, [["Готово", true]]).then(() => { const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; save(); toast("Ключ ИИ сохранён"); } });
+}
+function helpDialog() {
+  return info("Как пользоваться", "☰ — все функции\n👻 — призрак (вкл/выкл)\nДолгое нажатие на сообщение — ответить, копировать, вслух, перевести, проверить, удалить\nДолгое нажатие на чат — скрыть / прочитать\n🎙 — голосовое с эффектом (☰ → Изменение голоса)\n/help — команды\n\nУстановить как приложение: в Safari кнопка «Поделиться» → «На экран Домой».");
+}
+
+// ---------- замок ----------
+async function pinHash(pin, salt) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 200000, hash: "SHA-256" }, k, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function lockScreen() {
+  return new Promise((ok) => {
+    const L = $("#lock"); L.classList.remove("hidden"); $("#pin").value = ""; setTimeout(() => $("#pin").focus(), 100);
+    const tryIt = async () => { if ((await pinHash($("#pin").value, S.pinSalt)) === S.pinHash) { L.classList.add("hidden"); ok(); } else { toast("Неверный PIN"); $("#pin").value = ""; } };
+    $("#unlock").onclick = tryIt; $("#pin").onkeydown = (e) => e.key === "Enter" && tryIt();
+  });
+}
+function lockNow() { if (!S.pinHash) return toast("Сначала задай PIN: ☰ → Приватность"); lockScreen(); }
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (S.pinHash && S.autolockMin && Date.now() - hiddenAt > S.autolockMin * 60000 && hiddenAt) lockScreen();
+});
+
+// ---------- привязка кнопок ----------
+function bindUI() {
+  $("#search").oninput = renderChats;
+  $("#ghostbtn").onclick = () => setGhost(!S.ghost);
+  $("#back").onclick = () => { document.body.classList.remove("inchat"); current = null; renderChats(); };
+  $("#send").onclick = sendText;
+  $("#input").addEventListener("input", onTyping);
+  $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); sendText(); } });
+  $("#attach").onclick = () => $("#filepick").click();
+  $("#filepick").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length && current) sendFiles(f); };
+  $("#mic").onclick = toggleRecord;
+  $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rec) stopRecord(false); });
+  $("#chatmenu").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    ["📰 ИИ-пересказ чата", summarize],
+    ["🔊 Прочитать последнее сообщение", async () => { const [m] = await client.getMessages(current.entity, { limit: 1 }); if (m?.message) speak(m.message); }],
+    ["✔ Прочитать (даже в призраке)", () => markRead(current, true)],
+    ["🔄 Обновить", () => openChat(current)],
+  ]);
+  $("#menubtn").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    [(S.ghost ? "✅ " : "") + "👻 Призрак", () => setGhost(!S.ghost)],
+    ["🔒 Приватность и защита", privacyDialog],
+    ["🎭 Изменение голоса", voiceDialog],
+    ["🤖 Автоответы", rulesDialog],
+    ["🗑 Удалённые сообщения", deletedDialog],
+    ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
+    ["⚙ Настройки и размер текста", settingsDialog],
+    ["🔐 Заблокировать сейчас", lockNow],
+    ["❓ Помощь", helpDialog],
+  ]);
+  setInterval(() => { if (!document.hidden) loadChats().catch(() => {}); }, 120000);
+}
+
+boot().catch((e) => { console.error(e); info("Ошибка", String(e.message || e)); });
