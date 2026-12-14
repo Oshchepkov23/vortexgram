@@ -1,8 +1,7 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
 import * as V from "./voice.js";
 
-const TG_URL = "https://esm.sh/telegram@2.26.22";
-const QR_URL = "https://esm.sh/qrcode-generator@1.4.4";
+const TG_URL = "./vendor/telegram.js?v=3.0.1";
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -169,8 +168,7 @@ function makeClient() {
 function b64url(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 
 async function drawQR(el, text) {
-  const mod = await import(QR_URL); const qrcode = mod.default || mod;
-  const q = qrcode(0, "M"); q.addData(text); q.make();
+  const q = TG.qrcode(0, "M"); q.addData(text); q.make();
   const n = q.getModuleCount(), c = document.createElement("canvas"), px = 10; c.width = c.height = n * px;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(k * px, r * px, px, px);
