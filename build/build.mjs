@@ -6,7 +6,11 @@ import path from "node:path";
 const gramBrowser = {
   name: "gram-browser",
   setup(b) {
-    b.onResolve({ filter: /^\.\/CryptoFile$/ }, (a) => ({ path: path.resolve("node_modules/telegram/crypto/crypto.js") }));
+    b.onResolve({ filter: /^\.\/CryptoFile$/ }, () => ({ path: "gram-crypto-file", namespace: "gram" }));
+    b.onLoad({ filter: /.*/, namespace: "gram" }, () => ({
+      contents: 'const c = require("telegram/crypto/crypto"); module.exports = { __esModule: true, default: c };',
+      resolveDir: process.cwd(), loader: "js",
+    }));
   },
 };
 
