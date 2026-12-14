@@ -570,12 +570,16 @@ const lastAuto = new Map();
 const OK_SHORT = new Set("а и я в с к у о не да нет ну ок ок, ага угу ты мы вы он она то так же ли бы хм ок ok no yes hi yo ну. ок. да. неа ой ай эй ау лол кек хах ха і й є так ні та на по до за от из ку го ща мб пж спс плз хай ыы".split(" "));
 const ROWS = ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю", "qwertyuiop", "asdfghjkl", "zxcvbnm", "йцукенгшщзхї", "фівапролджє"];
 function isGibberish(text) {
-  const t = text.toLowerCase().trim(); if (!t || /https?:|\d{3,}/.test(t)) return false;
+  const t = text.toLowerCase().trim(); if (!t || /https?:/.test(t)) return false;
+  if (/^[\d\s.,!?+\-*/=)(]+$/.test(t)) return true; // только цифры и знаки
   const words = t.match(/[a-zа-яёіїєґ]+/gi) || []; if (!words.length) return /^[^\w\s]{1,3}$/.test(t) === false && t.length <= 3;
   const bad = (w) => {
     if (OK_SHORT.has(w)) return false;
     if (w.length <= 2) return true;
     if (/(.)\1{3,}/.test(w)) return true;
+    if (/ьы|ъы|ьь|ъъ|ьъ|ъь|ыь|йь|йъ|ыы|ьй|^[ьъы]/.test(w)) return true; // невозможные сочетания
+    if (w.length >= 13) return true; // одно «слово» из 13+ букв — почти всегда набор букв
+    const vow = (w.match(/[аеёиоуыэюяіїєaeiouy]/g) || []).length; if (w.length >= 5 && vow / w.length < 0.2) return true;
     if (w.length >= 4 && !/[аеёиоуыэюяіїєaeiouy]/.test(w)) return true;
     if (/[бвгджзйклмнпрстфхцчшщbcdfghjklmnpqrstvwxz]{5,}/.test(w)) return true;
     for (const row of ROWS) for (let i = 0; i + 4 <= row.length; i++) if (w.includes(row.slice(i, i + 4))) return true;
@@ -610,7 +614,7 @@ async function autoReply(c, m) {
     if (r.who && !c.title.toLowerCase().includes(r.who.toLowerCase())) continue;
     if (r.trigger === "#бред") { if (!isGibberish(m.message || "")) continue; }
     else if (r.trigger && !r.trigger.toLowerCase().split("|").some((t) => t.trim() && text.includes(t.trim()))) continue;
-    const k = c.key + "|" + r.reply; if (Date.now() - (lastAuto.get(k) || 0) < (r.cooldown || 10) * 60000) continue;
+    const k = c.key + "|" + r.reply; if (Date.now() - (lastAuto.get(k) || 0) < (r.cooldown ?? 10) * 60000) continue;
     lastAuto.set(k, Date.now());
     await sleep(1500 + Math.random() * 2000);
     await client.sendMessage(c.entity, { message: r.reply, replyTo: m.id }).catch(() => {});
@@ -712,7 +716,7 @@ function rulesDialog() {
     d.innerHTML = `<div class="hint">Автоответ срабатывает, пока VortexGram открыт. Слова-триггеры через | (например: привет|ку). Пусто = на любое сообщение.</div>`;
     S.rules.forEach((r, i) => {
       const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.6em";
-      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(r.who || "Все")}</b> · на ${r.trigger === "#бред" ? "бессмысленные сообщения" : "«" + esc(r.trigger || "любое") + "»"} → «${esc(r.reply)}»<br><span class="hint">${r.privateOnly ? "только личные" : "везде"}, не чаще раза в ${r.cooldown} мин</span></span></label><button>Удалить</button>`;
+      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(r.who || "Все")}</b> · на ${r.trigger === "#бред" ? "бессмысленные сообщения" : "«" + esc(r.trigger || "любое") + "»"} → «${esc(r.reply)}»<br><span class="hint">${r.privateOnly ? "только личные" : "везде"}, ${r.cooldown ? "не чаще раза в " + r.cooldown + " мин" : "на каждое сообщение"}</span></span></label><button>Удалить</button>`;
       w.querySelector("input").onchange = (e) => { r.on = e.target.checked; save(); };
       w.querySelector("button").onclick = () => { S.rules.splice(i, 1); save(); draw(); };
       d.append(w);
@@ -722,7 +726,8 @@ function rulesDialog() {
       const who = await ask("Кому отвечать", "Часть имени чата (пусто — всем):"); if (who === null) return;
       const trigger = await ask("На что отвечать", "Варианты:\n• пусто — на любое сообщение\n• слова через | — например: привет|ку|здарова\n• #бред — на бессмысленные сообщения (одна буква, «фывап», «ыыыы», набор букв)"); if (trigger === null) return;
       const reply = await ask("Ответ", "Текст автоответа:", { multiline: true }); if (!reply) return;
-      S.rules.push({ on: true, who: who.trim(), trigger: trigger.trim(), reply, privateOnly: true, cooldown: 10 }); save(); draw();
+      const cd = await ask("Как часто", "Не чаще чем раз в сколько минут? (0 — отвечать на каждое сообщение)", { value: "10" }); if (cd === null) return;
+      S.rules.push({ on: true, who: who.trim(), trigger: trigger.trim(), reply, privateOnly: true, cooldown: Math.max(0, parseFloat(cd) || 0) }); save(); draw();
     };
     d.append(add);
   };
