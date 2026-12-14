@@ -11,6 +11,6 @@ await build({
   minify: true,
   legalComments: "none",
   define: { global: "globalThis" },
-  plugins: [polyfillNode({ globals: { buffer: true, process: true }, polyfills: { fs: "empty", net: "empty", tls: "empty", dns: "empty", child_process: "empty", crypto: "empty" } })],
+  plugins: [polyfillNode({ globals: { buffer: true, process: true }, polyfills: { fs: "empty", net: "empty", tls: "empty", dns: "empty", child_process: "empty"} })],
   logLevel: "info",
 });
