@@ -1,5 +1,5 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js";
+import * as V from "./voice.js?v=3.0.1";
 
 const TG_URL = "./vendor/telegram.js?v=3.0.1";
 let TG = null; // модуль GramJS
