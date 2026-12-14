@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.1.0";
-import * as P from "./privacy.js?v=3.1.0";
+import * as V from "./voice.js?v=3.2.0";
+import * as P from "./privacy.js?v=3.2.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.1.0";
+const TG_URL = "./vendor/telegram.js?v=3.2.0";
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -429,21 +429,51 @@ function myPosition() {
 }
 async function locationDialog() {
   if (!current) return;
+  const c = current;
+  if (!S.geoSecret) { S.geoSecret = crypto.randomUUID(); save(); }
+  const opts = [["exact", "📍 Точно (без маскировки)", 0], ["near", "🌫 Примерно — ~1–3 км от тебя", 2], ["district", "🏙 Район — ~3–8 км от тебя", 6],
+    ["city", "🗺 Только город — ~8–28 км от тебя", 20], ["fake", "🎭 Другой город или страна", -1], ["custom", "📌 Своя точка (координаты)", -2]];
+  const mode0 = S.geoMode || "near", country0 = S.geoCountry || "Польща";
   const d = document.createElement("div");
-  const opts = [["exact", "📍 Точно (без маскировки)", 0], ["near", "🌫 Примерно — в радиусе 1–2 км", 2], ["district", "🏙 Район — в радиусе 4–8 км", 8], ["city", "🗺 Только город — в радиусе 12–25 км", 25], ["fake", "🎭 Другой город", -1]];
-  d.innerHTML = `<div class="hint">Точка сдвигается в случайную сторону, а не просто округляется, — так настоящее место нельзя вычислить даже по нескольким отправкам.</div>` +
-    opts.map(([k, l], i) => `<label class="ck"><input type="radio" name="geo" value="${k}" ${k === "near" ? "checked" : ""}><span>${l}</span></label>`).join("") +
-    `<select id="geocity" style="margin-top:.3em">${Object.keys(P.CITIES).map((c) => `<option>${c}</option>`).join("")}</select>`;
-  if (!(await modal("Отправить геолокацию", d, [["Отмена", null], ["Отправить", true]]))) return;
+  d.innerHTML = `<div class="hint">Точка «прилипает» к зоне и сдвигается одинаково для этого чата — поэтому настоящее место не вычислить, даже если отправлять много раз.</div>` +
+    opts.map(([k, l]) => `<label class="ck"><input type="radio" name="geo" value="${k}" ${k === mode0 ? "checked" : ""}><span>${l}</span></label>`).join("") +
+    `<div class="field" style="display:flex;gap:.5em;flex-wrap:wrap"><select id="gcountry" style="flex:1;min-width:10em">${Object.keys(P.PLACES).map((k) => `<option ${k === country0 ? "selected" : ""}>${k}</option>`).join("")}</select><select id="gcity" style="flex:1;min-width:10em"></select></div>
+     <input id="gcustom" placeholder="Например: 48.8584, 2.2945 (можно вставить из Google Maps)">`;
+  const radio = (k) => (d.querySelector(`input[value=${k}]`).checked = true);
+  const fillCities = () => { const cs = Object.keys(P.PLACES[d.querySelector("#gcountry").value]); d.querySelector("#gcity").innerHTML = cs.map((x) => `<option ${x === S.geoCity ? "selected" : ""}>${x}</option>`).join(""); };
+  fillCities();
+  d.querySelector("#gcountry").onchange = () => { fillCities(); radio("fake"); };
+  d.querySelector("#gcity").onchange = () => radio("fake");
+  d.querySelector("#gcity").onfocus = () => radio("fake");
+  d.querySelector("#gcountry").onfocus = () => radio("fake");
+  d.querySelector("#gcustom").oninput = () => radio("custom");
+  if (!(await modal("Отправить геолокацию", d, [["Отмена", null], ["Дальше", true]]))) return;
   const mode = d.querySelector("input[name=geo]:checked").value, km = opts.find((o) => o[0] === mode)[2];
-  let lat, lon;
+  S.geoMode = mode; S.geoCountry = d.querySelector("#gcountry").value; S.geoCity = d.querySelector("#gcity").value; save();
+  let real = null, point, label;
   try {
-    if (mode === "fake") [lat, lon] = P.maskPoint(...P.CITIES[d.querySelector("#geocity").value], 3);
-    else { toast("Определяю место…", 15000); [lat, lon] = await myPosition(); if (km) [lat, lon] = P.maskPoint(lat, lon, km); }
-    await client.invoke(new TG.Api.messages.SendMedia({ peer: current.entity, message: "", silent: S.silent,
-      media: new TG.Api.InputMediaGeoPoint({ geoPoint: new TG.Api.InputGeoPoint({ lat, long: lon }) }) }));
+    if (mode === "custom") { point = P.parseCoords(d.querySelector("#gcustom").value); if (!point) return info("Геолокация", "Не понял координаты. Пример: 48.8584, 2.2945"); label = "своя точка"; }
+    else if (mode !== "fake") {
+      toast("Определяю место…", 15000);
+      real = await myPosition();
+      $("#toast").classList.add("hidden");
+      point = km ? P.maskStable(real[0], real[1], km, S.geoSecret, c.key) : real;
+      label = opts.find((o) => o[0] === mode)[1];
+    }
+    for (;;) {
+      if (mode === "fake") { const pl = P.findPlace(S.geoCity); point = P.pointInCity(pl); label = `${pl.city}, ${pl.country}`; }
+      const dist = real ? P.distanceKm(real, point) : null;
+      const txt = `Будет отправлено: ${label}\nКоординаты: ${point[0]}, ${point[1]}` + (dist !== null && mode !== "exact" ? `\nОт настоящего места: ~${dist < 1 ? Math.round(dist * 1000) + " м" : dist.toFixed(1) + " км"}` : "");
+      const btns = mode === "fake" ? [["Отмена", null], ["🔄 Другая точка", "again"], ["Отправить", true]] : [["Отмена", null], ["Отправить", true]];
+      const ans = await modal("Проверка перед отправкой", txt, btns);
+      if (ans === "again") continue;
+      if (!ans) return;
+      break;
+    }
+    await client.invoke(new TG.Api.messages.SendMedia({ peer: c.entity, message: "", silent: S.silent,
+      media: new TG.Api.InputMediaGeoPoint({ geoPoint: new TG.Api.InputGeoPoint({ lat: point[0], long: point[1] }) }) }));
     toast(mode === "exact" ? "📍 Отправлено точное место" : "🎭 Отправлено замаскированное место");
-    openChat(current);
+    if (current === c) openChat(c);
   } catch (e) { info("Геолокация", "Не получилось: " + (e.message || e) + "\n\nЕсли iPad не дал доступ: Настройки → Конфиденциальность → Службы геолокации → Safari / VortexGram. Или выбери «Другой город»."); }
 }
 
