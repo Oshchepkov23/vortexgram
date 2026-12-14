@@ -1,7 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.0.2";
+import * as V from "./voice.js?v=3.1.0";
+import * as P from "./privacy.js?v=3.1.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.0.2";
+const TG_URL = "./vendor/telegram.js?v=3.1.0";
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -11,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
   ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true,
-  silent: false, noPreview: false, pinHash: "", pinSalt: "", autolockMin: 0,
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, pinHash: "", pinSalt: "", autolockMin: 0,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
@@ -382,6 +383,7 @@ function speak(t) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtter
 async function sendText() {
   const inp = $("#input"), t = inp.value.trim(); if (!t || !current) return;
   if (t.startsWith("/") && (await command(t))) { inp.value = ""; autosize(); return; }
+  if (S.geoWarn && P.textLeaks(t) && !(await modal("📍 Осторожно", "В сообщении есть координаты или ссылка на карту — по ним видно место. Точно отправить?", [["Отмена", false], ["Отправить", true]]))) return;
   inp.value = ""; autosize();
   try {
     await client.sendMessage(current.entity, { message: t, replyTo: replyTo || undefined, silent: S.silent, linkPreview: !S.noPreview });
@@ -406,12 +408,43 @@ async function command(t) {
 }
 async function tgFile(f) { return new TG.CustomFile(f.name, f.size, "", TG.Buffer.from(await f.arrayBuffer())); }
 async function sendFiles(files) {
-  for (const f of files) {
-    toast("Отправляю " + f.name + "…", 10000);
-    try { await client.sendFile(current.entity, { file: await tgFile(f), caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
+  const c = current, removed = new Set();
+  for (let f of files) {
+    toast("🧹 Проверяю и отправляю " + f.name + "…", 15000);
+    if (S.stripMeta) { const r = await P.cleanFile(f); if (!r.untouched) { r.leaks.forEach((l) => removed.add(l)); removed.add("name"); } f = r.file; }
+    try { await client.sendFile(c.entity, { file: await tgFile(f), caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
     catch (e) { toast("Ошибка: " + e.message); }
   }
-  openChat(current);
+  if (S.stripMeta && removed.size) {
+    removed.delete("hidden");
+    const list = [...removed].map((k) => P.LEAK_LABEL[k]).filter(Boolean);
+    toast("🧹 Вырезано перед отправкой: " + (list.length ? list.join(", ") : "скрытые данные"), 6000);
+  }
+  if (current === c) openChat(c);
+}
+
+// ---------- геолокация с маскировкой ----------
+function myPosition() {
+  return new Promise((ok, bad) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok([p.coords.latitude, p.coords.longitude]), bad, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }) : bad(new Error("нет геолокации")));
+}
+async function locationDialog() {
+  if (!current) return;
+  const d = document.createElement("div");
+  const opts = [["exact", "📍 Точно (без маскировки)", 0], ["near", "🌫 Примерно — в радиусе 1–2 км", 2], ["district", "🏙 Район — в радиусе 4–8 км", 8], ["city", "🗺 Только город — в радиусе 12–25 км", 25], ["fake", "🎭 Другой город", -1]];
+  d.innerHTML = `<div class="hint">Точка сдвигается в случайную сторону, а не просто округляется, — так настоящее место нельзя вычислить даже по нескольким отправкам.</div>` +
+    opts.map(([k, l], i) => `<label class="ck"><input type="radio" name="geo" value="${k}" ${k === "near" ? "checked" : ""}><span>${l}</span></label>`).join("") +
+    `<select id="geocity" style="margin-top:.3em">${Object.keys(P.CITIES).map((c) => `<option>${c}</option>`).join("")}</select>`;
+  if (!(await modal("Отправить геолокацию", d, [["Отмена", null], ["Отправить", true]]))) return;
+  const mode = d.querySelector("input[name=geo]:checked").value, km = opts.find((o) => o[0] === mode)[2];
+  let lat, lon;
+  try {
+    if (mode === "fake") [lat, lon] = P.maskPoint(...P.CITIES[d.querySelector("#geocity").value], 3);
+    else { toast("Определяю место…", 15000); [lat, lon] = await myPosition(); if (km) [lat, lon] = P.maskPoint(lat, lon, km); }
+    await client.invoke(new TG.Api.messages.SendMedia({ peer: current.entity, message: "", silent: S.silent,
+      media: new TG.Api.InputMediaGeoPoint({ geoPoint: new TG.Api.InputGeoPoint({ lat, long: lon }) }) }));
+    toast(mode === "exact" ? "📍 Отправлено точное место" : "🎭 Отправлено замаскированное место");
+    openChat(current);
+  } catch (e) { info("Геолокация", "Не получилось: " + (e.message || e) + "\n\nЕсли iPad не дал доступ: Настройки → Конфиденциальность → Службы геолокации → Safari / VortexGram. Или выбери «Другой город»."); }
 }
 
 let typingAt = 0;
@@ -606,6 +639,8 @@ function privacyDialog() {
     ["saveDeleted", "🗑 Сохранять удалённые и изменённые сообщения", "Пока VortexGram открыт или был открыт, когда они пришли"],
     ["notifyDeleted", "🔔 Сообщать, когда кто-то удалил или изменил сообщение", ""],
     ["notifyNew", "🔔 Уведомления о новых сообщениях", "На iPad — только если VortexGram добавлен на экран «Домой»"],
+    ["stripMeta", "🧹 Анти-OSINT: вырезать из фото и видео GPS, модель телефона, время съёмки и имя файла", "Делается на твоём устройстве до отправки"],
+    ["geoWarn", "📍 Предупреждать, если в тексте координаты или ссылка на карту", ""],
     ["silent", "🔕 Отправлять без звука", "У получателя не будет звука уведомления"],
     ["noPreview", "🔗 Без превью ссылок", ""],
   ]);
@@ -700,7 +735,10 @@ function bindUI() {
   $("#send").onclick = sendText;
   $("#input").addEventListener("input", onTyping);
   $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); sendText(); } });
-  $("#attach").onclick = () => $("#filepick").click();
+  $("#attach").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    ["🖼 Фото, видео или файл" + (S.stripMeta ? " (без метаданных)" : ""), () => $("#filepick").click()],
+    ["📍 Геолокация с маскировкой", locationDialog],
+  ]);
   $("#filepick").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length && current) sendFiles(f); };
   $("#mic").onclick = toggleRecord;
   $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
