@@ -61,6 +61,11 @@ textarea { resize: none; }
 #input { border: none; background: var(--bg); border-radius: 18px; max-height: 8em; }
 #recbar { flex: 1; display: flex; align-items: center; gap: .5em; font-weight: 600; } .dot { width: .8em; height: .8em; border-radius: 50%; background: #e53; animation: bl 1s infinite; } @keyframes bl { 50% { opacity: .2; } }
 #toast { position: fixed; left: 50%; bottom: 6em; transform: translateX(-50%); background: #000d; color: #fff; padding: .6em 1.1em; border-radius: 14px; z-index: 50; max-width: 90%; text-align: center; }
+#phonebar { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4.5em); transform: translateX(-50%); width: min(520px, 94vw); z-index: 35; text-align: center;
+  background: var(--side); border: 2px solid #27ae60; border-radius: 22px; padding: .8em 1em; box-shadow: 0 8px 40px #000a; }
+#phonebar .pb-name { font-size: 1.25em; font-weight: 700; } #phonebar .pb-st { color: var(--dim); margin: .2em 0 .4em; }
+#phonebar .pb-emo { font-size: 2em; letter-spacing: .15em; } #phonebar .pb-hint { color: var(--dim); font-size: .75em; margin-bottom: .5em; }
+#phonebar .cb-btns { display: flex; gap: .4em; flex-wrap: wrap; } #phonebar .cb-btns button { flex: 1; min-width: 8em; }
 #callbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 5.2em); width: min(620px, 96vw); z-index: 30;
   background: var(--side); border: 2px solid var(--acc); border-radius: 18px; padding: .6em .8em; box-shadow: 0 6px 30px #0008; }
 #callbar .cb-top { display: flex; justify-content: space-between; gap: .5em; align-items: baseline; } #callbar .cb-st { color: var(--dim); font-size: .85em; }
@@ -110,6 +115,7 @@ input[type=range] { padding: 0; }
       <button class="flat" id="back">←</button>
       <div class="ava" id="cava"></div>
       <div class="mid"><div id="ctitle"></div><div id="csub"></div></div>
+      <button class="flat" id="callbtn" title="Позвонить или голосовой чат">📞</button>
       <button class="flat" id="chatmenu" title="Ещё">⋮</button>
     </div>
     <div id="emptychat">Выбери чат слева<br><span style="font-size:.8em">☰ — все функции VortexGram</span></div>
@@ -126,6 +132,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=3.6.0"></script>
+<script type="module" src="app.js?v=3.7.0"></script>
 </body>
 </html>
