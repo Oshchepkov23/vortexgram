@@ -1,8 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.4.0";
-import * as P from "./privacy.js?v=3.4.0";
+import * as V from "./voice.js?v=3.5.0";
+import * as P from "./privacy.js?v=3.5.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.4.0";
+const TG_URL = "./vendor/telegram.js?v=3.5.0";
+// Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
+const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -16,7 +18,10 @@ const DEF = {
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
-const S = Object.assign({}, DEF, JSON.parse(localStorage.getItem("vg") || "{}"));
+const S = Object.assign({}, DEF, { accounts: [], curAcc: "" }, JSON.parse(localStorage.getItem("vg") || "{}"));
+// ссылка-приглашение: …/vortexgram/#api=123456.abcdef… — данные приложения подставляются сами
+{ const mm = location.hash.match(/api=(\d{3,12})\.([0-9a-f]{32})/i); if (mm) { S.apiId = mm[1]; S.apiHash = mm[2]; localStorage.setItem("vg", JSON.stringify(S)); } }
+if (!S.apiId && BUILTIN_API.id) { S.apiId = BUILTIN_API.id; S.apiHash = BUILTIN_API.hash; }
 const save = () => localStorage.setItem("vg", JSON.stringify(S));
 function applyLook() {
   document.documentElement.style.setProperty("--fs", S.fontSize + "px");
@@ -88,9 +93,9 @@ const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (прем
 
 // ================= хранилище сообщений (IndexedDB) =================
 let DB;
-function openDB() {
+function openDB(name = "vortexgram") {
   return new Promise((ok, bad) => {
-    const r = indexedDB.open("vortexgram", 1);
+    const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => { const s = r.result.createObjectStore("msgs", { keyPath: "k" }); s.createIndex("chat", "chat"); s.createIndex("deleted", "deleted"); };
     r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => bad(r.error);
   });
@@ -104,7 +109,7 @@ async function dbDeleted() { return idb(tx("readonly").index("deleted").getAll(1
 async function dbClear() { return idb(tx("readwrite").clear()); }
 
 // ================= Telegram =================
-let client, me, ghostTimer;
+let client, me, ghostTimer, isBot = false;
 const chats = new Map(); // key -> {key, title, entity, dialog, unread, last, date, isUser, ava}
 let current = null, replyTo = null;
 const nameCache = new Map();
@@ -143,7 +148,7 @@ async function senderName(m) {
 }
 
 async function remember(m, chat) {
-  if (!S.saveDeleted || !m || m.className !== "Message") return;
+  if ((!S.saveDeleted && !isBot) || !m || m.className !== "Message") return;
   const k = storeKey(m), old = await dbGet(k);
   const rec = { k, chat: chat ?? chatKeyOf(m), id: m.id, text: m.message || "", out: !!m.out, date: m.date, kind: msgKind(m),
     fname: fileName(m), from: old?.from || (await senderName(m)), deleted: old?.deleted || 0, edits: old?.edits || [] };
@@ -180,12 +185,14 @@ async function loginScreen() {
   const L = $("#login"); L.classList.remove("hidden");
   if (!S.apiId || !S.apiHash) {
     L.innerHTML = `<div class="card"><div class="logo">VortexGram</div>
-      <div>Первый запуск. Нужны <b>api_id</b> и <b>api_hash</b> с сайта <b>my.telegram.org</b> → API development tools (те же, что в VortexGram на Fedora).</div>
+      <div>Открой VortexGram по <b>ссылке-приглашению</b> от друга — тогда ничего вводить не надо.<br><br>Или впиши свои <b>api_id</b> и <b>api_hash</b> с сайта <b>my.telegram.org</b> → API development tools.</div>
+      <input id="ainv" placeholder="или вставь сюда ссылку-приглашение" autocomplete="off">
       <input id="aid" inputmode="numeric" placeholder="api_id (цифры)"><input id="ahash" placeholder="api_hash (32 символа)" autocomplete="off">
       <button class="main" id="asave">Дальше</button>
       <div class="hint" style="color:var(--dim);font-size:.8em">Они хранятся только на этом устройстве.</div></div>`;
     await new Promise((ok) => ($("#asave").onclick = () => {
-      const id = $("#aid").value.trim(), h = $("#ahash").value.trim();
+      const inv = ($("#ainv").value.match(/api=(\d{3,12})\.([0-9a-f]{32})/i) || []);
+      const id = inv[1] || $("#aid").value.trim(), h = inv[2] || $("#ahash").value.trim();
       if (!/^\d{3,12}$/.test(id) || !/^[0-9a-f]{32}$/i.test(h)) return toast("Проверь: api_id — цифры, api_hash — 32 символа");
       S.apiId = id; S.apiHash = h; save(); ok();
     }));
@@ -195,15 +202,31 @@ async function loginScreen() {
     <div>На телефоне: <b>Telegram → Настройки → Устройства → Подключить устройство</b> и наведи камеру на квадрат.</div>
     <div class="hint" style="color:var(--dim);font-size:.85em">QR сам обновляется — не спеши.</div>
     <button id="byphone">Войти по номеру телефона</button>
+    <button id="bybot">🤖 Войти как бот (токен от @BotFather)</button>
+    ${S.accounts.length ? '<button id="backacc" class="flat">← Вернуться к своим аккаунтам</button>' : ""}
     <button id="resetapi" class="flat" style="font-size:.8em;color:var(--dim)">Сменить api_id / api_hash</button></div>`;
   $("#resetapi").onclick = () => { S.apiId = S.apiHash = ""; save(); location.reload(); };
+  if ($("#backacc")) $("#backacc").onclick = () => { const a = S.accounts[0]; S.session = a.session; S.curAcc = a.id; save(); location.reload(); };
   await loadTG();
   client = makeClient();
   await client.connect();
   let mode = "qr";
   $("#byphone").onclick = () => { mode = "phone"; location.hash = "phone"; location.reload(); };
+  $("#bybot").onclick = () => { location.hash = "bot"; location.reload(); };
   if (location.hash === "#phone") mode = "phone";
-  if (mode === "phone") {
+  if (location.hash === "#bot") mode = "bot";
+  if (mode === "bot") {
+    history.replaceState(null, "", location.pathname);
+    ["#qr", "#byphone", "#bybot"].forEach((x) => $(x)?.classList.add("hidden"));
+    await client.start({
+      botAuthToken: async () => {
+        const t = ((await ask("Вход как бот", "Токен бота из @BotFather.\nВыглядит так: 123456789:AAH…\nНикому его не показывай.", { password: true })) || "").trim();
+        if (!/^\d{5,15}:[\w-]{30,}$/.test(t)) { await info("Не похоже на токен", "Токен выглядит как 123456789:AAH… — скопируй его целиком из @BotFather."); location.reload(); }
+        return t;
+      },
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return true; },
+    });
+  } else if (mode === "phone") {
     history.replaceState(null, "", location.pathname);
     $("#qr").classList.add("hidden"); $("#byphone").classList.add("hidden");
     await client.start({
@@ -226,7 +249,6 @@ async function loginScreen() {
 // ---------- запуск ----------
 async function boot() {
   applyLook();
-  await openDB();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (S.pinHash) await lockScreen();
   try {
@@ -240,16 +262,52 @@ async function boot() {
     return info("Не получилось подключиться", String(e.message || e) + "\n\nПроверь интернет и обнови страницу.");
   }
   me = await client.getMe();
+  isBot = !!me.bot;
+  { // учёт аккаунтов (свой, ещё один, боты)
+    const id = String(me.id), first = !S.accounts.length;
+    const acc = S.accounts.find((a) => a.id === id) || (S.accounts.push({ id, db: first ? "vortexgram" : "vortexgram-" + id }), S.accounts[S.accounts.length - 1]);
+    Object.assign(acc, { name: (isBot ? "🤖 " : "") + ([me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || id), user: me.username || "", bot: isBot, session: S.session });
+    S.curAcc = id; save();
+    await openDB(acc.db);
+  }
+  if (isBot) { // бот сам себе не пишет в обновлениях — запоминаю то, что он отправил
+    for (const fn of ["sendMessage", "sendFile"]) {
+      const orig = client[fn].bind(client);
+      client[fn] = async (...a) => { const r = await orig(...a); try { for (const m of [].concat(r || [])) await remember(m, chatKeyOf(m)); } catch { /* */ } return r; };
+    }
+  }
   $("#app").classList.remove("hidden");
   bindUI();
   client.addEventHandler(onNew, new TG.events.NewMessage({}));
   client.addEventHandler(onRaw, new TG.events.Raw({}));
-  setGhost(S.ghost, true);
+  if (!isBot) setGhost(S.ghost, true);
   await loadChats();
+  if (isBot && !chats.size) info("🤖 Ты вошёл как бот", "Боты в Telegram не видят старые чаты и не могут писать первыми.\n\nЧаты появятся здесь, когда кто-то напишет твоему боту (или добавит его в группу). После этого ты сможешь отвечать от его имени.");
   toast(`✅ Вошёл как ${me.firstName || me.username || ""}`);
 }
 
+const botPeers = () => JSON.parse(localStorage.getItem("vg-bot-" + me.id) || "{}");
+function rememberBotPeer(key, ent) {
+  if (!isBot || !ent) return;
+  const all = botPeers(), A = ent.className;
+  all[key] = { t: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || ent.username || "Чат", k: A, id: String(ent.id), h: ent.accessHash != null ? String(ent.accessHash) : "", d: all[key]?.d || 0 };
+  localStorage.setItem("vg-bot-" + me.id, JSON.stringify(all));
+}
+function botEntity(p) {
+  const A = TG.Api;
+  if (p.k === "User") return new A.InputPeerUser({ userId: p.id, accessHash: p.h || "0" });
+  if (p.k === "Channel") return new A.InputPeerChannel({ channelId: p.id, accessHash: p.h || "0" });
+  return new A.InputPeerChat({ chatId: p.id });
+}
 async function loadChats() {
+  if (isBot) {
+    for (const [key, p] of Object.entries(botPeers())) {
+      if (chats.has(key)) continue;
+      const recs = await dbChat(key); const last = recs.sort((a, b) => b.date - a.date)[0];
+      chats.set(key, { key, title: p.t, entity: botEntity(p), unread: 0, pinned: false, last: last ? last.text || KIND_LABEL[last.kind] || "" : "", lastOut: last?.out, date: last?.date || 0, isUser: p.k === "User" });
+    }
+    renderChats(); return;
+  }
   const dialogs = await client.getDialogs({ limit: 150 });
   for (const d of dialogs) {
     const key = String(d.id);
@@ -262,6 +320,7 @@ async function loadChats() {
   for (const c of chats.values()) { if (c.ava === undefined) { c.ava = null; loadAva(c); await sleep(40); } }
 }
 async function loadAva(c) {
+  if (isBot && c.entity?.className?.startsWith("InputPeer")) return;
   try { const b = await client.downloadProfilePhoto(c.entity, { isBig: false }); if (b && b.length) { c.ava = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); renderChats(); if (current === c) avaEl($("#cava"), c.title, c.key, c.ava); } } catch { /* нет фото */ }
 }
 
@@ -299,14 +358,15 @@ async function openChat(c) {
   renderChats();
   $("#msgs").innerHTML = "";
   let list = [];
-  try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = "ошибка: " + e.message; return; }
+  if (!isBot) { try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = "ошибка: " + e.message; return; } }
   if (current !== c) return;
   for (const m of list) await remember(m, c.key);
   await renderMessages(c, list);
-  $("#csub").textContent = c.isUser ? (S.ghost ? "👻 ты невидимка" : "") : "";
+  $("#csub").textContent = isBot ? "🤖 ты пишешь от имени бота" : c.isUser ? (S.ghost ? "👻 ты невидимка" : "") : "";
   if (!S.noRead && !S.ghost) markRead(c);
 }
 async function markRead(c, force = false) {
+  if (isBot) return;
   if (!force && (S.noRead || S.ghost)) return;
   try { await client.markAsRead(c.entity); c.unread = 0; renderChats(); if (force) toast("Прочитано"); } catch { /* ignore */ }
 }
@@ -315,7 +375,8 @@ async function renderMessages(c, list) {
   const server = list.filter((m) => m.className === "Message").map((m) => ({ m, id: m.id, date: m.date }));
   const ids = new Set(server.map((x) => x.id));
   let extra = [];
-  if (S.saveDeleted) extra = (await dbChat(c.key)).filter((r) => r.deleted && !ids.has(r.id) && server.length && r.date >= server[server.length - 1].date).map((r) => ({ r, id: r.id, date: r.date }));
+  if (isBot) extra = (await dbChat(c.key)).slice(-200).map((r) => ({ r: { ...r, deleted: 0 }, id: r.id, date: r.date, rr: r }));
+  else if (S.saveDeleted) extra = (await dbChat(c.key)).filter((r) => r.deleted && !ids.has(r.id) && server.length && r.date >= server[server.length - 1].date).map((r) => ({ r, id: r.id, date: r.date }));
   const all = [...server, ...extra].sort((a, b) => a.date - b.date || a.id - b.id);
   const box = $("#msgs"); box.replaceChildren();
   let lastDay = "";
@@ -592,6 +653,7 @@ async function onNew(ev) {
   const key = chatKeyOf(m);
   await remember(m, key);
   let c = chats.get(key);
+  if (isBot && !c) { try { const ent = await client.getEntity(m.peerId); rememberBotPeer(key, ent); c = { key, title: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || "Чат", entity: ent, unread: 0, isUser: ent.className === "User" }; chats.set(key, c); } catch { return; } }
   if (!c) { try { const ent = await client.getEntity(m.peerId); c = { key, title: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || "Чат", entity: ent, unread: 0, isUser: ent.className === "User" }; chats.set(key, c); loadAva(c); } catch { return; } }
   c.last = m.message || KIND_LABEL[msgKind(m)] || ""; c.lastOut = m.out; c.date = m.date;
   if (!m.out && current !== c) c.unread = (c.unread || 0) + 1;
@@ -649,6 +711,7 @@ function notifyOS(title, body) {
 
 // ---------- призрак ----------
 function setGhost(on, quiet = false) {
+  if (isBot) { if (!quiet) toast("У бота нет режима призрака"); return; }
   S.ghost = on; save(); applyLook(); clearInterval(ghostTimer);
   if (on) {
     const off = () => client.invoke(new TG.Api.account.UpdateStatus({ offline: true })).catch(() => {});
@@ -782,11 +845,30 @@ function settingsDialog() {
     <input id="aik" type="password" placeholder="${S.aiKey ? "ключ сохранён — впиши новый, чтобы заменить" : "sk-ant-…"}" autocomplete="off">`;
   d.append(ai);
   const acc = document.createElement("div"); acc.className = "field";
-  acc.innerHTML = `<b>Аккаунт:</b> ${esc([me?.firstName, me?.lastName].filter(Boolean).join(" "))} ${me?.username ? "@" + esc(me.username) : ""}<br><button id="logout" style="margin-top:.4em">🚪 Выйти из аккаунта на этом устройстве</button>`;
+  acc.innerHTML = `<b>Аккаунт:</b> ${isBot ? "🤖 " : ""}${esc([me?.firstName, me?.lastName].filter(Boolean).join(" "))} ${me?.username ? "@" + esc(me.username) : ""}<br><button id="logout" style="margin-top:.4em">🚪 Выйти из аккаунта на этом устройстве</button>`;
   d.append(acc);
+  const accs = document.createElement("div"); accs.className = "field";
+  accs.innerHTML = `<b>👥 Аккаунты и боты</b><div class="hint">Нажми, чтобы переключиться.</div>`;
+  for (const a of S.accounts) {
+    const b = document.createElement("button"); b.style.cssText = "display:block;width:100%;margin-top:.3em;text-align:left";
+    b.textContent = (a.id === S.curAcc ? "✅ " : "") + a.name + (a.user ? " @" + a.user : "");
+    b.onclick = () => { if (a.id === S.curAcc) return; S.session = a.session; S.curAcc = a.id; save(); location.reload(); };
+    accs.append(b);
+  }
+  const add = document.createElement("button"); add.style.marginTop = ".5em"; add.textContent = "➕ Добавить аккаунт или 🤖 бота";
+  add.onclick = () => { S.session = ""; save(); location.reload(); };
+  accs.append(add); d.append(accs);
   d.querySelector("#fs").oninput = (e) => { S.fontSize = Number(e.target.value); d.querySelector("#fsv").textContent = S.fontSize; save(); applyLook(); };
-  d.querySelector("#logout").onclick = async () => { if (await modal("Выйти?", "VortexGram выйдет из Telegram на этом устройстве.", [["Нет", false], ["Выйти", true]])) { try { await client.invoke(new TG.Api.auth.LogOut()); } catch { /* */ } S.session = ""; save(); await dbClear(); location.reload(); } };
+  d.querySelector("#logout").onclick = async () => { if (await modal("Выйти?", "VortexGram выйдет из этого аккаунта на этом устройстве.", [["Нет", false], ["Выйти", true]])) { try { await client.invoke(new TG.Api.auth.LogOut()); } catch { /* */ } await dbClear(); S.accounts = S.accounts.filter((a) => a.id !== S.curAcc); const nx = S.accounts[0]; S.session = nx ? nx.session : ""; S.curAcc = nx ? nx.id : ""; save(); location.reload(); } };
   return modal("⚙ Настройки", d, [["Готово", true]]).then(() => { const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; save(); toast("Ключ ИИ сохранён"); } });
+}
+async function inviteDialog() {
+  const link = location.origin + location.pathname + (BUILTIN_API.id ? "" : `#api=${S.apiId}.${S.apiHash}`);
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="margin-bottom:.5em">Отправь эту ссылку другу. Он откроет её и сразу войдёт в свой Telegram по QR-коду или номеру — без api_id и прочего.</div>
+    <input readonly value="${esc(link)}" style="font-size:.8em"><div class="hint" style="margin-top:.5em;color:var(--dim)">На iPhone: открыть ссылку в Safari → «Поделиться» → «На экран Домой».</div>`;
+  const r = await modal("🔗 Ссылка для друга", d, [["Закрыть", null], ["📋 Скопировать", true]]);
+  if (r) { try { await navigator.clipboard.writeText(link); toast("Ссылка скопирована"); } catch { toast("Выдели ссылку и скопируй вручную"); } }
 }
 function helpDialog() {
   return info("Как пользоваться", "☰ — все функции\n👻 — призрак (вкл/выкл)\nДолгое нажатие на сообщение — ответить, копировать, вслух, перевести, проверить, удалить\nДолгое нажатие на чат — скрыть / прочитать\n🎙 — голосовое с эффектом (☰ → Изменение голоса)\n/help — команды\n\nУстановить как приложение: в Safari кнопка «Поделиться» → «На экран Домой».");
@@ -845,6 +927,8 @@ function bindUI() {
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
     ["⚙ Настройки и размер текста", settingsDialog],
+    ["👥 Аккаунты и боты", settingsDialog],
+    ["🔗 Ссылка для друга", inviteDialog],
     ["🔐 Заблокировать сейчас", lockNow],
     ["❓ Помощь", helpDialog],
   ]);
