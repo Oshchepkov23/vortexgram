@@ -61,6 +61,13 @@ textarea { resize: none; }
 #input { border: none; background: var(--bg); border-radius: 18px; max-height: 8em; }
 #recbar { flex: 1; display: flex; align-items: center; gap: .5em; font-weight: 600; } .dot { width: .8em; height: .8em; border-radius: 50%; background: #e53; animation: bl 1s infinite; } @keyframes bl { 50% { opacity: .2; } }
 #toast { position: fixed; left: 50%; bottom: 6em; transform: translateX(-50%); background: #000d; color: #fff; padding: .6em 1.1em; border-radius: 14px; z-index: 50; max-width: 90%; text-align: center; }
+#callbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 5.2em); width: min(620px, 96vw); z-index: 30;
+  background: var(--side); border: 2px solid var(--acc); border-radius: 18px; padding: .6em .8em; box-shadow: 0 6px 30px #0008; }
+#callbar .cb-top { display: flex; justify-content: space-between; gap: .5em; align-items: baseline; } #callbar .cb-st { color: var(--dim); font-size: .85em; }
+#callbar .cb-people { display: flex; flex-wrap: wrap; gap: .3em; margin: .4em 0; max-height: 5.5em; overflow-y: auto; }
+#callbar .cb-p { background: var(--bg); border-radius: 99px; padding: .15em .6em; font-size: .85em; border: 2px solid transparent; }
+#callbar .cb-p.talk { border-color: #4cd964; }
+#callbar .cb-btns { display: flex; gap: .4em; flex-wrap: wrap; } #callbar .cb-btns button { flex: 1; min-width: 7em; }
 .modal { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; z-index: 40; padding: 1em; }
 .box { background: var(--side); border-radius: 18px; padding: 1em 1.1em; width: min(680px, 100%); max-height: 92vh; overflow-y: auto; border: 1px solid var(--border); }
 .box h2 { margin: .1em 0 .6em; font-size: 1.2em; color: var(--acc); } .box .btns { display: flex; gap: .5em; justify-content: flex-end; margin-top: 1em; flex-wrap: wrap; }
@@ -119,6 +126,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=3.5.0"></script>
+<script type="module" src="app.js?v=3.6.0"></script>
 </body>
 </html>

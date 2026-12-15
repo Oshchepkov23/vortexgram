@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.5.0";
-import * as P from "./privacy.js?v=3.5.0";
+import * as V from "./voice.js?v=3.6.0";
+import * as P from "./privacy.js?v=3.6.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.5.0";
+const TG_URL = "./vendor/telegram.js?v=3.6.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -686,6 +686,7 @@ async function autoReply(c, m) {
 async function onRaw(u) {
   const A = TG.Api;
   try {
+    if (GC && (await onCallRaw(u))) return;
     if (u instanceof A.UpdateDeleteMessages || u instanceof A.UpdateDeleteChannelMessages) {
       const pref = u instanceof A.UpdateDeleteChannelMessages ? `c:${u.channelId}:` : "p:";
       for (const id of u.messages) {
@@ -708,6 +709,158 @@ function notifyOS(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try { new Notification(title, { body: body.slice(0, 120), icon: "icon-192.png", silent: false }); } catch { /* iOS */ }
 }
+
+
+// ================= голосовые чаты (с изменением голоса) =================
+// Движок звонков — vibecalls из Telegram Web A (GPL-3.0), собран в vendor/calls.js
+let VC = null, GC = null; // GC — текущий голосовой чат
+const peerIdStr = (p) => p?.className === "PeerUser" ? String(p.userId) : p?.className === "PeerChat" ? "-" + p.chatId : p?.className === "PeerChannel" ? "-100" + p.channelId : "";
+function toParticipant(x) {
+  const vid = (v) => v ? { endpoint: v.endpoint, isPaused: v.paused, audioSource: v.audioSource, sourceGroups: (v.sourceGroups || []).map((g) => ({ semantics: g.semantics, sources: g.sources })) } : undefined;
+  return { isSelf: x.self, isMin: x.min, canSelfUnmute: x.canSelfUnmute, isLeft: x.left, isMuted: x.muted, isMutedByMe: x.mutedByYou, hasJustJoined: x.justJoined,
+    isVolumeByAdmin: x.volumeByAdmin, isVersioned: x.versioned, isVideoJoined: x.videoJoined, source: x.source, volume: x.volume, date: new Date(x.date * 1000),
+    isUser: x.peer?.className === "PeerUser", id: peerIdStr(x.peer), video: vid(x.video), presentation: vid(x.presentation) };
+}
+function gcQueue(fn) { GC.q = GC.q.catch(() => {}).then(fn).catch((e) => console.warn("gc", e)); return GC.q; }
+
+// микрофон → эффект голоса → звонок
+let realGUM = null;
+async function fxMicStream(constraints) {
+  const raw = await realGUM(constraints);
+  if (!constraints?.audio || !GC) return raw;
+  const ctx = GC.fxCtx || (GC.fxCtx = new AudioContext({ sampleRate: 48000 }));
+  if (!GC.fxReady) { GC.fxReady = ctx.audioWorklet.addModule("voice-worklet.js?v=3.6.0"); }
+  await GC.fxReady; await ctx.resume().catch(() => {});
+  const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
+  node.port.postMessage(voiceParams(GC.voice)); src.connect(node).connect(dst);
+  GC.fxNode = node; GC.rawStream = raw;
+  return new MediaStream([...dst.stream.getAudioTracks(), ...raw.getVideoTracks()]);
+}
+
+async function findGroupCall(c) {
+  const A = TG.Api, e = c.entity;
+  const full = e.className === "Channel" ? await client.invoke(new A.channels.GetFullChannel({ channel: e }))
+    : await client.invoke(new A.messages.GetFullChat({ chatId: e.id }));
+  return full.fullChat.call || null;
+}
+
+async function voiceChat(c = current) {
+  if (isBot) return toast("Боты не могут заходить в голосовые чаты");
+  if (!c || c.isUser) return info("🎙 Голосовой чат", "Голосовые чаты бывают только в группах и каналах.\n\nЗвонки один на один — следующий этап, пока их нет.");
+  if (GC) return toast("Ты уже в голосовом чате — сначала выйди");
+  const A = TG.Api;
+  let call;
+  try { call = await findGroupCall(c); } catch (e) { return info("Ошибка", String(e.message || e)); }
+  if (!call) {
+    if (!(await modal("🎙 Голосовой чат", `В «${c.title}» сейчас нет голосового чата. Начать его? (нужны права админа)`, [["Нет", false], ["Начать", true]]))) return;
+    try {
+      const r = await client.invoke(new A.phone.CreateGroupCall({ peer: c.entity, randomId: Math.floor(Math.random() * 2 ** 31) }));
+      call = (r.updates || []).find((u) => u.className === "UpdateGroupCall")?.call; call = call && new A.InputGroupCall({ id: call.id, accessHash: call.accessHash });
+    } catch (e) { return info("Не получилось начать", String(e.message || e)); }
+    if (!call) return toast("Не получилось начать голосовой чат");
+  }
+  try {
+    if (!VC) VC = await import("./vendor/calls.js?v=3.6.0");
+    if (!realGUM) { realGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = (cn) => fxMicStream(cn); }
+    const ctx = new AudioContext(); await ctx.resume().catch(() => {});
+    const el = document.createElement("audio"); el.autoplay = true; el.playsInline = true; document.body.append(el);
+    GC = { chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, voice: S.voicePreset, conn: false, state: "подключаюсь…" };
+    callBar();
+    const myId = String(me.id);
+    const params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
+    if (!params) throw new Error("браузер не смог подготовить звук");
+    GC.ssrc = params.ssrc;
+    const res = await client.invoke(new A.phone.JoinGroupCall({ call, joinAs: new A.InputPeerSelf(), muted: true, videoStopped: true, params: new A.DataJSON({ data: JSON.stringify(params) }) }));
+    for (const u of res.updates || []) await onCallRaw(u);
+    await loadCallPeople();
+    GC.timer = setInterval(() => loadCallPeople().catch(() => {}), 15000);
+  } catch (e) {
+    console.error(e); const msg = String(e.message || e); await leaveVoiceChat(true);
+    info("Не получилось войти", msg + (/GROUPCALL_FORBIDDEN|CHAT_ADMIN/.test(msg) ? "\n\nВ этом чате голосовой чат недоступен." : ""));
+  }
+}
+function onCallUpdate(u) {
+  if (!GC) return;
+  if (u["@type"] === "updateGroupCallConnectionState") { GC.state = { connecting: "подключаюсь…", connected: "в эфире", reconnecting: "переподключаюсь…", disconnected: "отключено" }[u.connectionState] || GC.state; if (u.connectionState === "connected") GC.conn = true; if (u.connectionState === "disconnected") leaveVoiceChat(); }
+  if (u["@type"] === "updateGroupCallStreams" && u.userId) GC.speaking[u.userId] = u.amplitude || 0;
+  callBar();
+}
+async function onCallRaw(u) {
+  if (!GC || !u) return false;
+  if (u.className === "UpdateGroupCallConnection") {
+    if (u.presentation || GC.gotConn) return true; GC.gotConn = true;
+    const data = JSON.parse(u.params.data);
+    if (data.stream) { await leaveVoiceChat(); info("🎙", "Это прямая трансляция, а не голосовой чат — такое пока не поддерживается."); return true; }
+    await gcQueue(async () => { await VC.handleUpdateGroupCallConnection(data, false); if (GC?.people.size) await VC.handleUpdateGroupCallParticipants([...GC.people.values()].map((x) => x.p)); });
+    return true;
+  }
+  if (u.className === "UpdateGroupCallParticipants" && String(u.call.id) === String(GC.call.id)) {
+    const list = u.participants.map(toParticipant);
+    for (const p of list) { if (p.isLeft) GC.people.delete(p.id); else GC.people.set(p.id, { p, name: GC.people.get(p.id)?.name || "" }); }
+    if (GC.gotConn) gcQueue(() => VC.handleUpdateGroupCallParticipants(list));
+    nameCallPeople(); callBar();
+    return true;
+  }
+  if (u.className === "UpdateGroupCall" && u.call?.className === "GroupCallDiscarded" && String(u.call.id) === String(GC.call.id)) { await leaveVoiceChat(true); toast("Голосовой чат завершён"); return true; }
+  return false;
+}
+async function loadCallPeople() {
+  if (!GC) return;
+  const r = await client.invoke(new TG.Api.phone.GetGroupParticipants({ call: GC.call, ids: [], sources: [], offset: "", limit: 100 }));
+  const names = new Map();
+  for (const x of [...(r.users || []), ...(r.chats || [])]) names.set(x.className === "User" ? String(x.id) : (x.className === "Channel" ? "-100" : "-") + x.id, x.title || [x.firstName, x.lastName].filter(Boolean).join(" ") || x.username || "?");
+  const list = r.participants.map(toParticipant);
+  GC.people = new Map(list.map((p) => [p.id, { p, name: names.get(p.id) || "" }]));
+  if (GC.gotConn) await gcQueue(() => VC.handleUpdateGroupCallParticipants(list));
+  callBar();
+}
+async function nameCallPeople() {
+  for (const [id, x] of GC?.people || []) if (!x.name && /^\d+$/.test(id)) { try { const u = await client.getEntity(id); x.name = [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "?"; } catch { x.name = "?"; } }
+  callBar();
+}
+async function toggleCallMic() {
+  if (!GC?.conn) return toast("Подожди, ещё подключаюсь…");
+  const want = GC.muted;
+  try {
+    await VC.toggleStream("audio", want);
+    await client.invoke(new TG.Api.phone.EditGroupCallParticipant({ call: GC.call, participant: new TG.Api.InputPeerSelf(), muted: !want }));
+    GC.muted = !want; toast(want ? "🎤 Микрофон включён" + (GC.voice !== "Мой голос (без эффекта)" ? " · голос: " + GC.voice : "") : "🔇 Микрофон выключен");
+  } catch (e) {
+    toast("Микрофон: " + (/RAISE|MUTED|FORBIDDEN/i.test(e.message) ? "админ запретил говорить" : e.message));
+  }
+  callBar();
+}
+async function pickCallVoice() {
+  const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
+  const d = document.createElement("div"); const sel = document.createElement("select");
+  sel.innerHTML = names.map((n) => `<option ${n === GC.voice ? "selected" : ""}>${esc(n)}</option>`).join(""); d.append(sel);
+  const h = document.createElement("div"); h.className = "hint"; h.style.marginTop = ".5em"; h.textContent = "Меняется сразу, прямо во время разговора. Тебя слышат уже с новым голосом."; d.append(h);
+  if (await modal("🎭 Голос в эфире", d, [["Отмена", null], ["Применить", true]])) { GC.voice = sel.value; GC.fxNode?.port.postMessage(voiceParams(GC.voice)); toast("🎭 Голос: " + GC.voice); callBar(); }
+}
+async function leaveVoiceChat(quiet = false) {
+  if (!GC) return; const g = GC; GC = null;
+  clearInterval(g.timer);
+  try { VC?.leaveGroupCall(); } catch { /* */ }
+  try { await client.invoke(new TG.Api.phone.LeaveGroupCall({ call: g.call, source: g.ssrc || 0 })); } catch { /* */ }
+  g.rawStream?.getTracks().forEach((t) => t.stop()); g.fxCtx?.close().catch(() => {}); g.ctx?.close().catch(() => {}); g.el?.remove();
+  $("#callbar")?.remove();
+  if (!quiet) toast("Ты вышел из голосового чата");
+}
+function callBar() {
+  let b = $("#callbar");
+  if (!GC) { b?.remove(); return; }
+  if (!b) { b = document.createElement("div"); b.id = "callbar"; document.body.append(b); }
+  const people = [...GC.people.values()].sort((a, z) => (z.p.isSelf ? 1 : 0) - (a.p.isSelf ? 1 : 0));
+  b.innerHTML = `<div class="cb-top"><b>🎙 ${esc(GC.chat.title)}</b><span class="cb-st">${esc(GC.state)} · ${people.length} чел.</span></div>
+    <div class="cb-people">${people.map(({ p, name }) => { const mu = p.isSelf ? GC.muted : p.isMuted; return `<span class="cb-p ${(GC.speaking[p.id] || 0) > 0.05 && !mu ? "talk" : ""}">${mu ? "🔇" : "🎤"} ${esc(p.isSelf ? "Я" : name || "…")}</span>`; }).join("")}</div>
+    <div class="cb-btns"><button id="cbmic" class="${GC.muted ? "" : "main"}">${GC.muted ? "🎤 Говорить" : "🔇 Замолчать"}</button>
+    <button id="cbvoice">🎭 ${esc(GC.voice.length > 18 ? GC.voice.slice(0, 17) + "…" : GC.voice)}</button>
+    <button id="cbleave" style="background:#c0392b;color:#fff">📞 Выйти</button></div>`;
+  b.querySelector("#cbmic").onclick = toggleCallMic;
+  b.querySelector("#cbvoice").onclick = pickCallVoice;
+  b.querySelector("#cbleave").onclick = () => leaveVoiceChat();
+}
+window.addEventListener("beforeunload", () => { if (GC) { try { client.invoke(new TG.Api.phone.LeaveGroupCall({ call: GC.call, source: GC.ssrc || 0 })); } catch { /* */ } } });
 
 // ---------- призрак ----------
 function setGhost(on, quiet = false) {
@@ -913,6 +1066,7 @@ function bindUI() {
   $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rec) stopRecord(false); });
   $("#chatmenu").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    ["🎙 Голосовой чат (со сменой голоса)", () => voiceChat(current)],
     ["📰 ИИ-пересказ чата", summarize],
     ["🔊 Прочитать последнее сообщение", async () => { const [m] = await client.getMessages(current.entity, { limit: 1 }); if (m?.message) speak(m.message); }],
     ["✔ Прочитать (даже в призраке)", () => markRead(current, true)],
