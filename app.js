@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.7.0";
-import * as P from "./privacy.js?v=3.7.0";
+import * as V from "./voice.js?v=3.8.0";
+import * as P from "./privacy.js?v=3.8.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.7.0";
+const TG_URL = "./vendor/telegram.js?v=3.8.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -737,7 +737,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio || !FX) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=3.7.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=3.8.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -745,7 +745,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...raw.getVideoTracks()]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=3.7.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=3.8.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -905,7 +905,7 @@ async function phoneCall(c = current) {
     const gAHash = await VC.requestPhoneCall(dh);
     const r = await client.invoke(new TG.Api.phone.RequestCall({ userId: c.entity, randomId: Math.floor(Math.random() * 2 ** 31), gAHash: TG.Buffer.from(gAHash), protocol: callProtocol() }));
     if (!PC) return;
-    PC.id = r.phoneCall.id; PC.accessHash = r.phoneCall.accessHash; PC.state = "waiting";
+    PC.id = r.phoneCall.id; PC.accessHash = r.phoneCall.accessHash; PC.state = "waiting"; tone("back");
     phoneBar();
   } catch (e) {
     const m = String(e.message || e);
@@ -944,12 +944,12 @@ async function onPhoneUpdate(u) {
   if (cls === "PhoneCallDiscarded") {
     const why = call.reason?.className;
     const msg = why === "PhoneCallDiscardReasonBusy" ? "Занято" : why === "PhoneCallDiscardReasonMissed" ? (PC.out ? "Не ответил" : "Пропущенный звонок") : "Звонок завершён";
-    await hangUp(true, true); toast("📞 " + msg + (call.duration ? " · " + fmtDur(call.duration) : ""), 4000);
+    await hangUp(true, true); tone(why === "PhoneCallDiscardReasonBusy" ? "busy" : "end"); toast("📞 " + msg + (call.duration ? " · " + fmtDur(call.duration) : ""), 4000);
     return true;
   }
   if (cls === "PhoneCallWaiting") { if (PC.out) { PC.status = call.receiveDate ? "звонит у собеседника…" : "звоню…"; phoneBar(); } return true; }
   if (cls === "PhoneCallAccepted" && PC.out && !PC.confirmed) {
-    PC.confirmed = true; PC.status = "соединяю…"; phoneBar();
+    PC.confirmed = true; tone(null); PC.status = "соединяю…"; phoneBar();
     try {
       const r = await VC.confirmPhoneCall({ gAOrB: Array.from(call.gB), emojiData: VC.EMOJI_DATA, emojiOffsets: VC.EMOJI_OFFSETS });
       PC.emojis = r.emojis;
@@ -1012,7 +1012,7 @@ function onPhoneMedia(u) {
   if (!PC) return;
   if (u["@type"] === "updatePhoneCallConnectionState") {
     if (u.connectionState === "connected" && !PC.connected) {
-      PC.connected = true; PC.since = Date.now(); PC.state = "active";
+      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); tone("ok"); setTimeout(watchLevel, 2500);
       setTimeout(() => { if (PC?.connected && !PC.muted) VC.toggleStreamP2p("audio", true).then(() => phoneBar()); }, 1500);
       PC.tick = setInterval(phoneBar, 1000);
     }
@@ -1028,7 +1028,7 @@ async function togglePhoneMic() {
 function failCall(text, e) { console.warn(text, e); hangUp().then(() => info("📞 " + text, e && e !== "protocol" ? String(e.message || e) : "")); }
 async function hangUp(quiet = false, remote = false) {
   if (!PC) return; const p = PC; PC = null;
-  ring(false); clearInterval(p.tick);
+  tone(null); clearInterval(p.tick); clearInterval(lvlT);
   try { VC?.stopPhoneCall(); } catch { /* */ }
   try { VC?.destroyPhoneCallState(); } catch { /* */ }
   fxStop();
@@ -1038,30 +1038,72 @@ async function hangUp(quiet = false, remote = false) {
     client.invoke(new TG.Api.phone.DiscardCall({ peer: new TG.Api.InputPhoneCall({ id: p.id, accessHash: p.accessHash }), duration: dur, reason, connectionId: 0 })).catch(() => {});
   }
   $("#phonebar")?.remove();
-  if (!quiet) toast("📞 Звонок завершён");
+  if (!quiet) { tone("end"); toast("📞 Звонок завершён"); }
 }
-let ringT = null;
-function ring(on) {
-  clearInterval(ringT); ringT = null; if (!on) return;
-  const beep = () => { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 480; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); setTimeout(() => { o.stop(); a.close(); }, 900); } catch { /* */ } };
-  beep(); ringT = setInterval(beep, 2500);
-  if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+// ---------- звуки звонка: гудки, мелодия входящего, соединение, отбой ----------
+let toneCtx = null, toneT = null, toneKind = null;
+function toneAC() { if (!toneCtx || toneCtx.state === "closed") toneCtx = new AudioContext(); toneCtx.resume().catch(() => {}); return toneCtx; }
+function beep(freq, dur, vol = 0.12, at = 0, type = "sine") {
+  try {
+    const a = toneAC(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.setValueAtTime(vol, t + dur - 0.04); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+  } catch { /* звук недоступен */ }
 }
+function tone(kind) {
+  if (kind === toneKind) return;
+  clearInterval(toneT); toneT = null; toneKind = kind;
+  if (kind === "back") { const f = () => beep(425, 1.0, 0.1); f(); toneT = setInterval(f, 4000); } // гудки: 1 с звук, 3 с тишина
+  else if (kind === "ring") {
+    const f = () => { [659, 784, 988, 784, 988, 1175].forEach((n, i) => beep(n, 0.17, 0.1, i * 0.19, "triangle")); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); };
+    f(); toneT = setInterval(f, 2400);
+  } else if (kind === "busy") { [0, 0.5, 1.0].forEach((d) => beep(425, 0.3, 0.1, d)); toneKind = null; }
+  else if (kind === "ok") { beep(523, 0.12, 0.09, 0, "triangle"); beep(784, 0.18, 0.09, 0.13, "triangle"); toneKind = null; }
+  else if (kind === "end") { beep(784, 0.12, 0.08, 0, "triangle"); beep(523, 0.2, 0.08, 0.13, "triangle"); toneKind = null; }
+}
+function ring(on) { tone(on ? "ring" : null); }
+
+// уровень звука собеседника → «дыхание» аватарки
+let lvlT = null, lvlAn = null;
+function watchLevel() {
+  clearInterval(lvlT); lvlT = null; lvlAn = null;
+  if (!PC?.connected) return;
+  lvlT = setInterval(() => {
+    const b = $("#phonebar"); if (!b || !PC) return clearInterval(lvlT);
+    try {
+      if (!lvlAn) { const st = VC.getStreams()?.audio; if (!st) return; const a = toneAC(); lvlAn = a.createAnalyser(); lvlAn.fftSize = 256; a.createMediaStreamSource(st).connect(lvlAn); lvlAn.buf = new Uint8Array(lvlAn.fftSize); }
+      lvlAn.getByteTimeDomainData(lvlAn.buf); let m = 0; for (const v of lvlAn.buf) m = Math.max(m, Math.abs(v - 128));
+      b.style.setProperty("--lvl", Math.min(1, m / 50).toFixed(2));
+    } catch { /* */ }
+  }, 90);
+}
+
 function phoneBar() {
   let b = $("#phonebar");
-  if (!PC) { b?.remove(); return; }
+  if (!PC) { b?.remove(); clearInterval(lvlT); return; }
+  const incoming = PC.state === "ringing" && !PC.out, mode = incoming ? "in" : "call";
   if (!b) { b = document.createElement("div"); b.id = "phonebar"; document.body.append(b); }
-  const st = PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
-  const incoming = PC.state === "ringing" && !PC.out;
-  b.innerHTML = `<div class="pb-name">📞 ${esc(PC.title)}</div><div class="pb-st">${esc(st)}</div>
-    ${PC.emojis ? `<div class="pb-emo" title="Если у собеседника такие же 4 эмодзи — звонок защищён">${esc(PC.emojis)}</div><div class="pb-hint">сверь эмодзи с собеседником — если одинаковые, звонок защищён</div>` : ""}
-    <div class="cb-btns">${incoming
-      ? `<button id="pbno" style="background:#c0392b;color:#fff">Отклонить</button><button id="pbyes" style="background:#27ae60;color:#fff">📞 Принять</button>`
-      : `<button id="pbmic" ${PC.connected ? "" : "disabled"}>${PC.muted ? "🎤 Включить микрофон" : "🔇 Выключить микрофон"}</button>
-         <button id="pbvoice">🎭 ${esc(short(FX?.voice || S.voicePreset))}</button>
-         <button id="pbend" style="background:#c0392b;color:#fff">📞 Завершить</button>`}</div>`;
-  if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; }
-  else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbend").onclick = () => hangUp(); }
+  if (b.dataset.mode !== mode) { // разметка строится один раз — анимации не дёргаются
+    b.dataset.mode = mode;
+    b.innerHTML = `<div class="pb-stage"><div class="pb-ring r1"></div><div class="pb-ring r2"></div><div class="pb-ring r3"></div><div class="pb-ava"></div></div>
+      <div class="pb-name">${esc(PC.title)}</div><div class="pb-st"></div>
+      <div class="pb-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="pb-emo"></div><div class="pb-hint">сверь эмодзи с собеседником — если одинаковые, звонок защищён</div>
+      <div class="cb-btns">${incoming
+        ? `<button id="pbno" class="pb-red">✖ Отклонить</button><button id="pbyes" class="pb-green">📞 Принять</button>`
+        : `<button id="pbmic"></button><button id="pbvoice"></button><button id="pbend" class="pb-red">📞 Завершить</button>`}</div>`;
+    const ch = chats.get(String(PC.user?.id || ""));
+    avaEl(b.querySelector(".pb-ava"), PC.title, String(PC.user?.id || PC.title), ch?.ava);
+    if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; }
+    else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbend").onclick = () => hangUp(); }
+  }
+  b.className = PC.connected ? "live" : incoming ? "ringing" : "calling";
+  b.querySelector(".pb-st").textContent = PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
+  b.querySelector(".pb-emo").textContent = PC.emojis || "";
+  b.querySelector(".pb-hint").style.display = PC.emojis ? "" : "none";
+  const mic = b.querySelector("#pbmic");
+  if (mic) { mic.disabled = !PC.connected; mic.textContent = PC.muted ? "🎤 Включить микрофон" : "🔇 Выключить микрофон"; mic.classList.toggle("pb-off", !!PC.muted); b.querySelector("#pbvoice").textContent = "🎭 " + short(FX?.voice || S.voicePreset); }
 }
 window.addEventListener("beforeunload", () => { if (PC?.id) try { client.invoke(new TG.Api.phone.DiscardCall({ peer: new TG.Api.InputPhoneCall({ id: PC.id, accessHash: PC.accessHash }), duration: 0, reason: new TG.Api.PhoneCallDiscardReasonHangup(), connectionId: 0 })); } catch { /* */ } });
 

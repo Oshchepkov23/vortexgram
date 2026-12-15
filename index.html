@@ -61,11 +61,37 @@ textarea { resize: none; }
 #input { border: none; background: var(--bg); border-radius: 18px; max-height: 8em; }
 #recbar { flex: 1; display: flex; align-items: center; gap: .5em; font-weight: 600; } .dot { width: .8em; height: .8em; border-radius: 50%; background: #e53; animation: bl 1s infinite; } @keyframes bl { 50% { opacity: .2; } }
 #toast { position: fixed; left: 50%; bottom: 6em; transform: translateX(-50%); background: #000d; color: #fff; padding: .6em 1.1em; border-radius: 14px; z-index: 50; max-width: 90%; text-align: center; }
-#phonebar { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 4.5em); transform: translateX(-50%); width: min(520px, 94vw); z-index: 35; text-align: center;
-  background: var(--side); border: 2px solid #27ae60; border-radius: 22px; padding: .8em 1em; box-shadow: 0 8px 40px #000a; }
-#phonebar .pb-name { font-size: 1.25em; font-weight: 700; } #phonebar .pb-st { color: var(--dim); margin: .2em 0 .4em; }
-#phonebar .pb-emo { font-size: 2em; letter-spacing: .15em; } #phonebar .pb-hint { color: var(--dim); font-size: .75em; margin-bottom: .5em; }
-#phonebar .cb-btns { display: flex; gap: .4em; flex-wrap: wrap; } #phonebar .cb-btns button { flex: 1; min-width: 8em; }
+#phonebar { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 3.5em); transform: translateX(-50%); width: min(460px, 94vw); z-index: 35; text-align: center;
+  --lvl: 0; --c: #4aa3df; overflow: hidden; border-radius: 28px; padding: 1.2em 1em 1em; color: #fff;
+  background: linear-gradient(160deg, #1d3b5a, #24215a 55%, #3a1d4f); background-size: 200% 200%; animation: pbbg 9s ease infinite;
+  box-shadow: 0 12px 50px #000c; border: 1px solid #ffffff22; }
+#phonebar.live { --c: #3fd27a; background: linear-gradient(160deg, #134e3a, #1d3b5a 55%, #20335a); background-size: 200% 200%; }
+#phonebar.ringing { --c: #ffcf4a; }
+@keyframes pbbg { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+#phonebar .pb-stage { position: relative; width: 7.5em; height: 7.5em; margin: .2em auto .6em; }
+#phonebar .pb-ava { position: absolute; inset: 1.25em; border-radius: 50%; display: grid; place-items: center; font-size: 1.6em; font-weight: 700; color: #fff;
+  box-shadow: 0 0 0 calc(3px + var(--lvl) * 14px) color-mix(in srgb, var(--c) 45%, transparent); transition: box-shadow .09s linear; inset: .8em; }
+#phonebar .pb-ring { position: absolute; inset: 1.25em; border-radius: 50%; border: 2px solid var(--c); opacity: 0; }
+#phonebar.calling .pb-ring, #phonebar.ringing .pb-ring { animation: pbpulse 2.4s ease-out infinite; }
+#phonebar .r2 { animation-delay: .8s !important; } #phonebar .r3 { animation-delay: 1.6s !important; }
+@keyframes pbpulse { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(1.75); opacity: 0; } }
+#phonebar.ringing .pb-ava { animation: pbshake 1.2s ease-in-out infinite; }
+@keyframes pbshake { 0%,50%,100% { transform: rotate(0); } 10%,30% { transform: rotate(-9deg); } 20%,40% { transform: rotate(9deg); } }
+#phonebar .pb-name { font-size: 1.35em; font-weight: 700; } #phonebar .pb-st { color: #ffffffb0; margin: .15em 0 .3em; }
+#phonebar.calling .pb-st::after { content: ""; animation: pbdots 1.5s steps(4) infinite; }
+@keyframes pbdots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+#phonebar .pb-wave { display: none; height: 1.6em; gap: 4px; justify-content: center; align-items: center; margin: .1em 0 .3em; }
+#phonebar.live .pb-wave { display: flex; }
+#phonebar .pb-wave i { width: 5px; border-radius: 3px; background: var(--c); height: calc(35% + var(--lvl) * 65%); animation: pbwave 1s ease-in-out infinite; }
+#phonebar .pb-wave i:nth-child(2) { animation-delay: .1s } #phonebar .pb-wave i:nth-child(3) { animation-delay: .2s } #phonebar .pb-wave i:nth-child(4) { animation-delay: .3s }
+#phonebar .pb-wave i:nth-child(5) { animation-delay: .2s } #phonebar .pb-wave i:nth-child(6) { animation-delay: .1s }
+@keyframes pbwave { 0%,100% { transform: scaleY(.5); } 50% { transform: scaleY(1.2); } }
+#phonebar .pb-emo { font-size: 2em; letter-spacing: .15em; } #phonebar .pb-hint { color: #ffffff99; font-size: .75em; margin-bottom: .5em; }
+#phonebar .cb-btns { display: flex; gap: .45em; flex-wrap: wrap; margin-top: .4em; } #phonebar .cb-btns button { flex: 1; min-width: 8em; border-radius: 99px; color: #fff; background: #ffffff1f; border: 1px solid #ffffff33; }
+#phonebar .cb-btns button.pb-off { background: #ffffffe0; color: #222; }
+#phonebar .pb-red { background: #e5484d !important; border: none !important; } #phonebar .pb-green { background: #2fb36d !important; border: none !important; animation: pbbtn 1.2s ease-in-out infinite; }
+@keyframes pbbtn { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #phonebar *, #phonebar { animation: none !important; } }
 #callbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 5.2em); width: min(620px, 96vw); z-index: 30;
   background: var(--side); border: 2px solid var(--acc); border-radius: 18px; padding: .6em .8em; box-shadow: 0 6px 30px #0008; }
 #callbar .cb-top { display: flex; justify-content: space-between; gap: .5em; align-items: baseline; } #callbar .cb-st { color: var(--dim); font-size: .85em; }
@@ -132,6 +158,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=3.7.0"></script>
+<script type="module" src="app.js?v=3.8.0"></script>
 </body>
 </html>
