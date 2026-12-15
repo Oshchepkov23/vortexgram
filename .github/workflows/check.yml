@@ -1,0 +1,9 @@
+name: Check Tor API
+on:
+  push:
+    paths: [".github/workflows/check.yml"]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -s -D - -H "Origin: https://oshchepkov23.github.io" https://check.torproject.org/api/ip
