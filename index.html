@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://esm.sh 'unsafe-eval'; connect-src 'self' https://esm.sh wss://*.web.telegram.org https://*.web.telegram.org https://api.anthropic.com; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://esm.sh 'unsafe-eval'; connect-src 'self' wss://*.web.telegram.org https://*.web.telegram.org https://api.anthropic.com https://api.ipify.org https://onionoo.torproject.org; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#17212b">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -94,6 +94,7 @@ input[type=range] { padding: 0; }
       <button class="flat" id="menubtn" title="Меню">☰</button>
       <input id="search" placeholder="Поиск" autocomplete="off">
       <button class="flat" id="ghostbtn" title="Призрак">👻</button>
+      <button class="flat" id="torbtn" title="Tor">🧅</button>
     </div>
     <div id="chats"></div>
   </aside>
@@ -118,6 +119,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=3.3.0"></script>
+<script type="module" src="app.js?v=3.4.0"></script>
 </body>
 </html>

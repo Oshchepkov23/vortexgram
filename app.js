@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.3.0";
-import * as P from "./privacy.js?v=3.3.0";
+import * as V from "./voice.js?v=3.4.0";
+import * as P from "./privacy.js?v=3.4.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.3.0";
+const TG_URL = "./vendor/telegram.js?v=3.4.0";
 let TG = null; // модуль GramJS
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
   ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true,
-  silent: false, noPreview: false, stripMeta: true, geoWarn: true, pinHash: "", pinSalt: "", autolockMin: 0,
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
@@ -657,6 +657,36 @@ function setGhost(on, quiet = false) {
   if (!quiet) toast(on ? "👻 Призрак: ты офлайн, «прочитано» и «печатает» не отправляются" : "Призрак выключен");
 }
 
+// ---------- Tor (через бесплатный Orbot) ----------
+let torState = { tor: null, ip: "" };
+async function torCheck() {
+  try {
+    const ip = (await (await fetch("https://api.ipify.org?format=json", { cache: "no-store" })).json()).ip;
+    const j = await (await fetch(`https://onionoo.torproject.org/details?search=${encodeURIComponent(ip)}&fields=exit_addresses,or_addresses`, { cache: "no-store" })).json();
+    const tor = (j.relays || []).some((r) => (r.exit_addresses || []).includes(ip) || (r.or_addresses || []).some((a) => a.replace(/^\[|\]?:\d+$/g, "") === ip));
+    torState = { tor, ip };
+  } catch { torState = { tor: null, ip: "" }; }
+  const b = $("#torbtn"); if (b) { b.style.opacity = torState.tor ? 1 : 0.35; b.title = torState.tor ? "Через Tor" : "Без Tor"; }
+  return torState;
+}
+async function torDialog() {
+  const d = document.createElement("div");
+  const draw = () => {
+    const st = torState.tor === null ? "❔ Не удалось проверить (нет интернета?)" : torState.tor ? `✅ Ты в сети Tor.\nTelegram и провайдер видят не твой IP, а адрес Tor: ${torState.ip}` : `❌ Tor выключен.\nTelegram и провайдер видят твой настоящий IP: ${torState.ip}`;
+    d.innerHTML = `<div style="white-space:pre-wrap;font-weight:600;margin-bottom:.6em">${esc(st)}</div>
+      <div class="hint">Tor на iPad работает через бесплатное официальное приложение <b>Orbot</b> (The Tor Project). Оно пропускает через Tor весь интернет iPad — и VortexGram тоже. Будет медленнее обычного.</div>
+      <div style="display:flex;flex-direction:column;gap:.5em;margin-top:.8em">
+        <button class="main" id="torstart">▶ Включить Tor (открыть Orbot)</button>
+        <button id="torget">⬇ Установить Orbot из App Store (бесплатно)</button>
+        <button id="torre">🔄 Проверить ещё раз</button></div>`;
+    d.querySelector("#torstart").onclick = () => { location.href = "https://orbot.app/rc/start"; };
+    d.querySelector("#torget").onclick = () => { location.href = "https://apps.apple.com/app/id1609461599"; };
+    d.querySelector("#torre").onclick = async (e) => { e.target.textContent = "Проверяю…"; await torCheck(); draw(); };
+  };
+  d.textContent = "Проверяю…"; const p = modal("🧅 Tor", d, [["Готово", true]]);
+  await torCheck(); draw(); return p;
+}
+
 // ---------- ИИ ----------
 async function ai(system, text) {
   if (!S.aiKey) { await info("ИИ", "Впиши ключ Anthropic API: ☰ → Настройки → Ключ ИИ.\nБез ключа остальные функции работают."); return null; }
@@ -693,6 +723,7 @@ function privacyDialog() {
     ["notifyNew", "🔔 Уведомления о новых сообщениях", "На iPad — только если VortexGram добавлен на экран «Домой»"],
     ["stripMeta", "🧹 Анти-OSINT: вырезать из фото и видео GPS, модель телефона, время съёмки и имя файла", "Делается на твоём устройстве до отправки"],
     ["geoWarn", "📍 Предупреждать, если в тексте координаты или ссылка на карту", ""],
+    ["torWatch", "🧅 Показывать, включён ли Tor (значок 🧅 вверху)", "Для проверки VortexGram спрашивает свой IP у ipify.org и список Tor у torproject.org"],
     ["silent", "🔕 Отправлять без звука", "У получателя не будет звука уведомления"],
     ["noPreview", "🔗 Без превью ссылок", ""],
   ]);
@@ -785,6 +816,8 @@ document.addEventListener("visibilitychange", () => {
 function bindUI() {
   $("#search").oninput = renderChats;
   $("#ghostbtn").onclick = () => setGhost(!S.ghost);
+  $("#torbtn").onclick = torDialog;
+  if (S.torWatch) { torCheck(); setInterval(() => { if (!document.hidden) torCheck(); }, 180000); document.addEventListener("visibilitychange", () => { if (!document.hidden) torCheck(); }); }
   $("#back").onclick = () => { document.body.classList.remove("inchat"); current = null; renderChats(); };
   $("#send").onclick = sendText;
   $("#input").addEventListener("input", onTyping);
@@ -805,6 +838,7 @@ function bindUI() {
   ]);
   $("#menubtn").onclick = (e) => popMenu(e.clientX, e.clientY, [
     [(S.ghost ? "✅ " : "") + "👻 Призрак", () => setGhost(!S.ghost)],
+    ["🧅 Tor — скрыть IP", torDialog],
     ["🔒 Приватность и защита", privacyDialog],
     ["🎭 Изменение голоса", voiceDialog],
     ["🤖 Автоответы", rulesDialog],
