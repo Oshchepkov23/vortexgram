@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.4.0";
-import * as P from "./privacy.js?v=4.4.0";
+import * as V from "./voice.js?v=4.5.0";
+import * as P from "./privacy.js?v=4.5.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.4.0";
+const TG_URL = "./vendor/telegram.js?v=4.5.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -831,10 +831,18 @@ function fxStart() {
 function fxStop() { if (!FX) return; FX.raws.forEach((r) => r.getTracks().forEach((t) => t.stop())); FX.vfx?.stop(); FX.ctx?.close().catch(() => {}); FX = null; }
 function fxSet(name) { if (!FX) return; FX.voice = name; FX.node?.port.postMessage(voiceParams(name)); }
 let VFXmod = null;
+function camErr(e) {
+  const n = e?.name || "";
+  if (n === "NotAllowedError") return "нет разрешения на камеру: Настройки iPad → Safari (или VortexGram) → Камера → Разрешить";
+  if (n === "NotReadableError" || n === "AbortError") return "камера занята другим приложением — закрой его и попробуй снова";
+  if (n === "NotFoundError") return "камера не найдена";
+  if (n === "OverconstrainedError") return "камера не поддерживает нужный режим";
+  return String(e?.message || e);
+}
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.4.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.5.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -842,19 +850,21 @@ async function fxCamera(raw) {
     if (FX) { if (FX.vfx && FX.vfx !== vf) FX.vfx.stop(); FX.vfx = vf; }
     return tr;
   } catch (e) {
-    console.warn("vfx", e); raw.getTracks().forEach((t) => t.stop());
+    console.warn("vfx", e); raw.getTracks().forEach((t) => t.stop()); if (FX) FX.lastErr = "эффекты: " + (e?.message || e); callLog("ошибка видео-эффектов: " + (e?.message || e));
     throw new Error("не удалось включить защиту фона — камера не включена");
   }
 }
 async function fxMicStream(constraints) {
   if (FX && constraints?.video) constraints = { ...constraints, video: { ...(typeof constraints.video === "object" ? constraints.video : {}), width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } };
-  const raw = await realGUM(constraints);
+  let raw;
+  try { raw = await realGUM(constraints); }
+  catch (e) { if (FX) FX.lastErr = (constraints?.video ? "камера: " : "микрофон: ") + camErr(e); callLog("ошибка доступа: " + (FX?.lastErr || e)); throw e; }
   if (!FX) return raw;
   if (constraints?.video && !constraints?.audio) return new MediaStream([await fxCamera(raw)]);
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.4.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.5.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -863,7 +873,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.4.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.5.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -965,7 +975,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.4.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.5.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1015,7 +1025,7 @@ function callBar() {
   // плитки с видео: создаю/убираю, не пересоздавая каждый раз (иначе видео мигает)
   const box = b.querySelector(".cb-vids"), want = new Map();
   for (const { p, name } of people) {
-    const st = VC?.getUserStreams?.(p.isSelf ? String(me.id) : p.id), v = st?.video;
+    const st = VC?.getUserStreams?.(p.isSelf ? String(me.id) : p.id), v = p.isSelf && FX?.vfx?.stream?.active ? FX.vfx.stream : st?.video;
     const on = p.isSelf ? GC.cam && v : v && (p.video || p.presentation) && !p.video?.isPaused;
     if (on) want.set(p.isSelf ? "self" : p.id, { v, name: p.isSelf ? "Я" : name || "…" });
   }
@@ -1035,9 +1045,24 @@ async function toggleGroupCam() {
   const on = !GC.cam;
   try {
     await VC.toggleStream("video", on);
+    if (on) {
+      // движок звонка глотает ошибки молча — проверяю сам, включилась ли камера
+      const tr = VC.getUserStreams(String(me.id))?.video?.getVideoTracks()[0];
+      if (!tr || !tr.enabled || tr.readyState !== "live") {
+        let why = "движок звонка не смог подключить камеру";
+        try { (await realGUM({ video: true })).getTracks().forEach((t) => t.stop()); } catch (err) { why = camErr(err); }
+        if (FX?.lastErr && !FX.lastErr.includes(why)) why = FX.lastErr;
+        callLog("камера не включилась: " + why); throw new Error(why);
+      }
+    }
     await client.invoke(new TG.Api.phone.EditGroupCallParticipant({ call: GC.call, participant: new TG.Api.InputPeerSelf(), videoStopped: !on }));
+    callLog("моя камера: " + (on ? "включена" : "выключена"));
     GC.cam = on; if (on) toast("🎥 Камера включена · фон скрыт");
-  } catch (e) { toast("Камера: " + (/VIDEO|PARTICIPANTS_TOO_MUCH/i.test(e.message) ? "в этом чате видео недоступно" : e.message)); }
+  } catch (e) {
+    GC.cam = false;
+    const m = /VIDEO|PARTICIPANTS_TOO_MUCH/i.test(e.message) ? "в этом чате видео недоступно (лимит участников с камерой)" : e.message;
+    info("🎥 Камера не включилась", m + "\n\nПодробности: ☰ → 📋 Журнал последнего звонка.");
+  }
   callBar();
 }
 window.addEventListener("beforeunload", () => { if (GC) { try { client.invoke(new TG.Api.phone.LeaveGroupCall({ call: GC.call, source: GC.ssrc || 0 })); } catch { /* */ } } });

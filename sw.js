@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-4.4.0";
-const SHELL = ["./", "index.html", "app.js?v=4.4.0", "voice.js?v=4.4.0", "privacy.js?v=4.4.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=4.4.0", "vendor/calls.js?v=4.4.0", "voice-worklet.js?v=4.4.0", "video-fx.js?v=4.4.0"];
+const V = "vg-4.5.0";
+const SHELL = ["./", "index.html", "app.js?v=4.5.0", "voice.js?v=4.5.0", "privacy.js?v=4.5.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=4.5.0", "vendor/calls.js?v=4.5.0", "voice-worklet.js?v=4.5.0", "video-fx.js?v=4.5.0"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
