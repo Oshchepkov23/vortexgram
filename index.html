@@ -92,6 +92,21 @@ textarea { resize: none; }
 #phonebar .pb-red { background: #e5484d !important; border: none !important; } #phonebar .pb-green { background: #2fb36d !important; border: none !important; animation: pbbtn 1.2s ease-in-out infinite; }
 @keyframes pbbtn { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { #phonebar *, #phonebar { animation: none !important; } }
+#phonebar .pb-vid { display: none; position: relative; margin: -.4em -.2em .5em; border-radius: 18px; overflow: hidden; background: #000; }
+#phonebar.video { width: min(720px, 97vw); top: calc(env(safe-area-inset-top) + 1em); }
+#phonebar.video .pb-vid { display: block; aspect-ratio: 4 / 3; max-height: 62vh; }
+#phonebar.video .pb-stage, #phonebar.video .pb-wave { display: none; }
+#phonebar .pb-remote { width: 100%; height: 100%; object-fit: cover; }
+#phonebar .pb-self { position: absolute; right: .6em; bottom: .6em; width: 28%; aspect-ratio: 3/4; object-fit: cover; border-radius: 14px; border: 2px solid #ffffff88; box-shadow: 0 4px 18px #000a; transform: scaleX(-1); }
+#phonebar .pb-remote:not([style*="none"]) ~ .pb-self { } 
+#phonebar.video .pb-remote[style*="none"] + .pb-self { position: static; width: 100%; height: 100%; border: 0; border-radius: 0; }
+#callbar .cb-vids { display: none; gap: 4px; grid-template-columns: 1fr; margin: .4em 0; }
+#callbar.has-video { width: min(760px, 97vw); bottom: auto; top: calc(env(safe-area-inset-top) + 1em); }
+#callbar.has-video .cb-vids { display: grid; } #callbar .cb-vids[data-n="2"] { grid-template-columns: 1fr 1fr; }
+#callbar .cb-vids[data-n="3"], #callbar .cb-vids[data-n="4"] { grid-template-columns: 1fr 1fr; }
+#callbar .cb-tile { position: relative; background: #000; border-radius: 14px; overflow: hidden; aspect-ratio: 4/3; max-height: 50vh; }
+#callbar .cb-tile video { width: 100%; height: 100%; object-fit: cover; }
+#callbar .cb-tile span { position: absolute; left: .5em; bottom: .4em; background: #0008; color: #fff; padding: .1em .5em; border-radius: 99px; font-size: .85em; }
 #callbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 5.2em); width: min(620px, 96vw); z-index: 30;
   background: var(--side); border: 2px solid var(--acc); border-radius: 18px; padding: .6em .8em; box-shadow: 0 6px 30px #0008; }
 #callbar .cb-top { display: flex; justify-content: space-between; gap: .5em; align-items: baseline; } #callbar .cb-st { color: var(--dim); font-size: .85em; }
@@ -141,6 +156,7 @@ input[type=range] { padding: 0; }
       <button class="flat" id="back">←</button>
       <div class="ava" id="cava"></div>
       <div class="mid"><div id="ctitle"></div><div id="csub"></div></div>
+      <button class="flat" id="vcallbtn" title="Видеозвонок">📹</button>
       <button class="flat" id="callbtn" title="Позвонить или голосовой чат">📞</button>
       <button class="flat" id="chatmenu" title="Ещё">⋮</button>
     </div>
@@ -158,6 +174,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=3.9.0"></script>
+<script type="module" src="app.js?v=4.0.0"></script>
 </body>
 </html>
