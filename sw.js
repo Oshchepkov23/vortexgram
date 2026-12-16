@@ -1,8 +1,8 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-3.8.0";
-const SHELL = ["./", "index.html", "app.js?v=3.8.0", "voice.js?v=3.8.0", "privacy.js?v=3.8.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=3.8.0", "vendor/calls.js?v=3.8.0", "voice-worklet.js?v=3.8.0"];
+const V = "vg-3.9.0";
+const SHELL = ["./", "index.html", "app.js?v=3.9.0", "voice.js?v=3.9.0", "privacy.js?v=3.9.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=3.9.0", "vendor/calls.js?v=3.9.0", "voice-worklet.js?v=3.9.0"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k))))); self.clients.claim(); });
+self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET") return;
@@ -14,3 +14,66 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { const cp = r.clone(); caches.open(V).then((c) => c.put(e.request, cp)); return r; })));
   }
 });
+
+// ================= уведомления, когда приложение закрыто =================
+// Telegram сам присылает их сюда (account.registerDevice, тип 10 — web push).
+const SERVICE_KEYS = new Set(["READ_HISTORY", "READ_REACTION", "READ_STORIES", "MESSAGE_DELETED", "STORY_DELETED", "SESSION_REVOKE", "MESSAGE_MUTED", "MESSAGE_ANNOUNCEMENT_HIDDEN", "GEO_LIVE_PENDING"]);
+const BADGE = "vg-badge";
+async function badge(delta) {
+  const c = await caches.open(BADGE), r = await c.match("n");
+  let n = r ? parseInt(await r.text()) || 0 : 0;
+  n = delta === null ? 0 : Math.max(0, n + delta);
+  await c.put("n", new Response(String(n)));
+  try { if ("setAppBadge" in self.navigator) { if (n) await self.navigator.setAppBadge(n); else await self.navigator.clearAppBadge(); } } catch { /* */ }
+  return n;
+}
+function pushTarget(custom = {}) {
+  if (custom.channel_id) return "-100" + custom.channel_id;
+  if (custom.chat_id) return "-" + custom.chat_id;
+  if (custom.from_id) return String(custom.from_id);
+  return "";
+}
+self.addEventListener("push", (e) => {
+  e.waitUntil((async () => {
+    let p = {};
+    try { p = e.data ? e.data.json() : {}; } catch { p = { message: e.data?.text() }; }
+    const d = p.data && typeof p.data === "object" ? p.data : p;
+    const custom = d.custom || {}, chat = pushTarget(custom);
+    if (SERVICE_KEYS.has(d.loc_key)) {
+      // прочитано на другом устройстве — убираю уведомления этого чата
+      const list = (await self.registration.getNotifications()).filter((n) => n.data?.chat === chat);
+      list.forEach((n) => n.close());
+      await badge(-list.length);
+      return;
+    }
+    const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const focused = clientsList.some((c) => c.focused && c.visibilityState === "visible");
+    const title = d.title || "VortexGram";
+    const body = d.message || d.description || (d.loc_key && d.loc_key.startsWith("PHONE_CALL") ? "📞 Звонок" : "Новое сообщение");
+    // приложение открыто — оно само проиграет звук. Safari требует показывать уведомление на каждый push, поэтому там показываю и сразу убираю.
+    if (focused) {
+      if (!/Safari/.test(self.navigator.userAgent) || /Chrome|Android/.test(self.navigator.userAgent)) return;
+      await self.registration.showNotification(title, { body, tag: "vg-focused", silent: true, data: { chat } });
+      await new Promise((r) => setTimeout(r, 1500));
+      (await self.registration.getNotifications({ tag: "vg-focused" })).forEach((n) => n.close());
+      return;
+    }
+    await self.registration.showNotification(title, {
+      body: body.slice(0, 200), icon: "icon-192.png", badge: "icon-192.png", tag: "chat-" + chat + "-" + (custom.msg_id || Date.now()),
+      data: { chat }, silent: custom.silent === "1" || d.mute === "1" || d.mute === true, timestamp: Date.now(),
+    });
+    await badge(1);
+  })());
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const chat = e.notification.data?.chat || "";
+  e.waitUntil((async () => {
+    await badge(null);
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const w = all[0];
+    if (w) { await w.focus().catch(() => {}); w.postMessage({ type: "open-chat", chat }); return; }
+    await self.clients.openWindow("./" + (chat ? "#chat=" + chat : ""));
+  })());
+});
+self.addEventListener("message", (e) => { if (e.data?.type === "clear-badge") e.waitUntil(badge(null)); });

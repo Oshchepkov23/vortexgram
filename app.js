@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=3.8.0";
-import * as P from "./privacy.js?v=3.8.0";
+import * as V from "./voice.js?v=3.9.0";
+import * as P from "./privacy.js?v=3.9.0";
 
-const TG_URL = "./vendor/telegram.js?v=3.8.0";
+const TG_URL = "./vendor/telegram.js?v=3.9.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ================= настройки =================
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
-  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true,
+  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false,
   silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
@@ -282,6 +282,8 @@ async function boot() {
   client.addEventHandler(onRaw, new TG.events.Raw({}));
   if (!isBot) setGhost(S.ghost, true);
   await loadChats();
+  clearBadge(); openChatFromHash();
+  if (S.push) enablePush(false);
   if (isBot && !chats.size) info("🤖 Ты вошёл как бот", "Боты в Telegram не видят старые чаты и не могут писать первыми.\n\nЧаты появятся здесь, когда кто-то напишет твоему боту (или добавит его в группу). После этого ты сможешь отвечать от его имени.");
   toast(`✅ Вошёл как ${me.firstName || me.username || ""}`);
 }
@@ -664,16 +666,26 @@ async function onNew(ev) {
     if (!m.out && !S.noRead && !S.ghost && !document.hidden) markRead(c);
   }
   if (!m.out) {
-    if (S.notifyNew && (document.hidden || current !== c) && !S.hidden.includes(key)) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
+    if (S.notifyNew && !S.hidden.includes(key) && !c.muted) {
+      if (!document.hidden) playNotif();
+      if (document.hidden && !S.push) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
+    }
     autoReply(c, m);
   }
 }
+// автоответ только тем, кого выбрали; «всем» — только если явно так выбрано
+function ruleTargets(r, c) {
+  if (r.chats?.length) return r.chats.includes(c.key);
+  if (r.all) return !r.privateOnly || c.isUser;
+  if (r.who) return c.isUser && c.title.trim().toLowerCase() === r.who.trim().toLowerCase();
+  return false;
+}
 async function autoReply(c, m) {
+  if (isBot || m.out || !m.message && !m.media) return;
   const text = (m.message || "").toLowerCase();
   for (const r of S.rules) {
     if (!r.on) continue;
-    if (r.privateOnly && !c.isUser) continue;
-    if (r.who && !c.title.toLowerCase().includes(r.who.toLowerCase())) continue;
+    if (!ruleTargets(r, c)) continue;
     if (r.trigger === "#бред") { if (!isGibberish(m.message || "")) continue; }
     else if (r.trigger && !r.trigger.toLowerCase().split("|").some((t) => t.trim() && text.includes(t.trim()))) continue;
     const k = c.key + "|" + r.reply; if (Date.now() - (lastAuto.get(k) || 0) < (r.cooldown ?? 10) * 60000) continue;
@@ -708,8 +720,94 @@ async function onRaw(u) {
 }
 function notifyOS(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  try { new Notification(title, { body: body.slice(0, 120), icon: "icon-192.png", silent: false }); } catch { /* iOS */ }
+  const opts = { body: body.slice(0, 120), icon: "icon-192.png", badge: "icon-192.png", silent: false };
+  // на iPhone/iPad уведомления показывает только service worker
+  navigator.serviceWorker?.ready.then((r) => r.showNotification(title, opts)).catch(() => { try { new Notification(title, opts); } catch { /* */ } });
 }
+
+// ---------- звуки уведомлений (внутри приложения) ----------
+const NOTIF_SOUNDS = {
+  "Стекло": [[1568, 0, 0.09, "sine"], [2093, 0.08, 0.22, "sine"]],
+  "Капля": [[1200, 0, 0.06, "sine", 600], [900, 0.07, 0.12, "sine", 450]],
+  "Колокольчик": [[1318, 0, 0.5, "triangle"], [1976, 0, 0.35, "sine"], [2637, 0.02, 0.25, "sine"]],
+  "Космос": [[523, 0, 0.18, "sawtooth", 1046], [784, 0.12, 0.3, "triangle", 1568]],
+  "Аккорд": [[523, 0, 0.35, "triangle"], [659, 0.06, 0.35, "triangle"], [784, 0.12, 0.4, "triangle"]],
+  "Пузырь": [[300, 0, 0.12, "sine", 900], [500, 0.13, 0.12, "sine", 1300]],
+  "Пинг": [[1760, 0, 0.12, "square"], [1760, 0.16, 0.12, "square"]],
+  "Ретро": [[988, 0, 0.08, "square"], [1319, 0.09, 0.08, "square"], [1976, 0.18, 0.14, "square"]],
+  "Без звука": [],
+};
+function playNotif(name = S.notifSound) {
+  const notes = NOTIF_SOUNDS[name]; if (!notes?.length) return;
+  try {
+    const a = toneAC();
+    for (const [f, at, dur, type, to] of notes) {
+      const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+      const v = type === "square" || type === "sawtooth" ? 0.035 : 0.11;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.15);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.2);
+    }
+  } catch { /* */ }
+}
+
+// ---------- уведомления, когда приложение закрыто (через серверы Telegram, как в web.telegram.org) ----------
+const TG_VAPID = "BHEbKOXt-GD8MCTTYiAYT3I5R4MB0epIE7Tbbymj1uR0xJRE_7m27eXTVAC_P19TeZnO9413lRz-0oZ87JRPKPM";
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+async function enablePush(fromTap = false) {
+  if (isBot) return false;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (fromTap) info("🔔 Уведомления", isIOS && !isStandalone() ? "На iPad уведомления работают, только если VortexGram открыт с экрана «Домой».\n\nОткрой сайт в Safari → «Поделиться» → «На экран Домой», запусти оттуда и включи снова." : "Этот браузер не умеет получать уведомления, когда сайт закрыт.");
+    return false;
+  }
+  if (Notification.permission !== "granted") {
+    if (!fromTap) return false;
+    if ((await Notification.requestPermission()) !== "granted") { info("🔔 Уведомления", "Ты запретил уведомления. Разреши их в настройках: Настройки → Уведомления → VortexGram."); return false; }
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const key = unb64u(TG_VAPID);
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== TG_VAPID) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const j = sub.toJSON();
+    const token = JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } });
+    await client.invoke(new TG.Api.account.RegisterDevice({ tokenType: 10, token, appSandbox: false, secret: TG.Buffer.alloc(0), otherUids: [], noMuted: true }));
+    S.push = true; save();
+    if (fromTap) toast("🔔 Уведомления включены — придут, даже когда VortexGram закрыт");
+    return true;
+  } catch (e) {
+    console.warn("push", e);
+    if (fromTap) info("🔔 Не получилось включить уведомления", String(e.message || e));
+    return false;
+  }
+}
+async function disablePush() {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const j = sub.toJSON();
+      await client.invoke(new TG.Api.account.UnregisterDevice({ tokenType: 10, token: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }), otherUids: [] })).catch(() => {});
+      await sub.unsubscribe();
+    }
+  } catch { /* */ }
+  S.push = false; save(); toast("🔕 Уведомления при закрытом приложении выключены");
+}
+// приложение открыто — убираю красный счётчик и уже показанные уведомления
+async function clearBadge() {
+  try { navigator.clearAppBadge?.(); } catch { /* */ }
+  try { navigator.serviceWorker?.controller?.postMessage({ type: "clear-badge" }); } catch { /* */ }
+  try { const reg = await navigator.serviceWorker?.ready; (await reg.getNotifications()).forEach((n) => n.close()); } catch { /* */ }
+}
+function openChatFromHash() {
+  const m = location.hash.match(/chat=([-\d]+)/); if (!m) return;
+  history.replaceState(null, "", location.pathname);
+  const c = chats.get(m[1]); if (c) openChat(c);
+}
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-chat") { const c = chats.get(String(e.data.chat)); if (c) openChat(c); } });
 
 
 // ================= голосовые чаты (с изменением голоса) =================
@@ -737,7 +835,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio || !FX) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=3.8.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=3.9.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -745,7 +843,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...raw.getVideoTracks()]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=3.8.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=3.9.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1188,6 +1286,15 @@ function privacyDialog() {
     ["silent", "🔕 Отправлять без звука", "У получателя не будет звука уведомления"],
     ["noPreview", "🔗 Без превью ссылок", ""],
   ]);
+  const nt = document.createElement("div"); nt.className = "field";
+  nt.innerHTML = `<b>🔔 Когда VortexGram закрыт или iPad заблокирован</b>
+    <div class="hint">Уведомления приходят через серверы Telegram, как у настоящего приложения: на экране блокировки, баннером сверху и красным счётчиком на значке.${isIOS ? " На iPad — только если VortexGram открыт с экрана «Домой»." : ""}</div>
+    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button>
+    <div style="margin-top:.7em"><b>🎵 Звук уведомления</b> <span class="hint">(звучит в открытом приложении; у закрытого iPad играет системный звук)</span></div>
+    <select id="sndsel" style="margin-top:.3em">${Object.keys(NOTIF_SOUNDS).map((n) => `<option ${n === S.notifSound ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  d.append(nt);
+  nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
+  nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
   const pin = document.createElement("div"); pin.className = "field";
   pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" inputmode="numeric" placeholder="${S.pinHash ? "PIN установлен — впиши новый или оставь пустым" : "Новый PIN (пусто — без замка)"}" style="margin:.4em 0">
     <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
@@ -1205,26 +1312,48 @@ function rulesDialog() {
   S.rules.forEach((r) => { if (/смысл/i.test(r.trigger || "") && r.trigger.length > 20) r.trigger = "#бред"; }); save();
   const d = document.createElement("div");
   const draw = () => {
-    d.innerHTML = `<div class="hint">Автоответ срабатывает, пока VortexGram открыт. Слова-триггеры через | (например: привет|ку). Пусто = на любое сообщение.</div>`;
+    d.innerHTML = `<div class="hint">Автоответ пишет <b>только тем, кого ты выбрал</b> в правиле. Остальным ничего не уходит. Работает, пока VortexGram открыт.</div>`;
     S.rules.forEach((r, i) => {
       const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.6em";
-      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(r.who || "Все")}</b> · на ${r.trigger === "#бред" ? "бессмысленные сообщения" : "«" + esc(r.trigger || "любое") + "»"} → «${esc(r.reply)}»<br><span class="hint">${r.privateOnly ? "только личные" : "везде"}, ${r.cooldown ? "не чаще раза в " + r.cooldown + " мин" : "на каждое сообщение"}</span></span></label><button>Удалить</button>`;
+      const tgt = r.chats?.length ? r.chats.map((k) => chats.get(k)?.title || "чат").join(", ") : r.all ? "⚠ Всем в личке" : r.who ? r.who : "❗ никто не выбран — правило не работает";
+      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(tgt)}</b> · на ${r.trigger === "#бред" ? "бессмысленные сообщения" : "«" + esc(r.trigger || "любое") + "»"} → «${esc(r.reply)}»<br><span class="hint">${r.cooldown ? "не чаще раза в " + r.cooldown + " мин" : "на каждое сообщение"}</span></span></label><button>Удалить</button>`;
       w.querySelector("input").onchange = (e) => { r.on = e.target.checked; save(); };
       w.querySelector("button").onclick = () => { S.rules.splice(i, 1); save(); draw(); };
       d.append(w);
     });
     const add = document.createElement("button"); add.className = "main"; add.textContent = "+ Новое правило";
     add.onclick = async () => {
-      const who = await ask("Кому отвечать", "Часть имени чата (пусто — всем):"); if (who === null) return;
+      const picked = await pickChats(); if (!picked) return;
       const trigger = await ask("На что отвечать", "Варианты:\n• пусто — на любое сообщение\n• слова через | — например: привет|ку|здарова\n• #бред — на бессмысленные сообщения (одна буква, «фывап», «ыыыы», набор букв)"); if (trigger === null) return;
       const reply = await ask("Ответ", "Текст автоответа:", { multiline: true }); if (!reply) return;
       const cd = await ask("Как часто", "Не чаще чем раз в сколько минут? (0 — отвечать на каждое сообщение)", { value: "10" }); if (cd === null) return;
-      S.rules.push({ on: true, who: who.trim(), trigger: trigger.trim(), reply, privateOnly: true, cooldown: Math.max(0, parseFloat(cd) || 0) }); save(); draw();
+      S.rules.push({ on: true, chats: picked === "all" ? [] : picked, all: picked === "all", trigger: trigger.trim(), reply, privateOnly: true, cooldown: Math.max(0, parseFloat(cd) || 0) }); save(); draw();
     };
     d.append(add);
   };
   draw();
   return modal("🤖 Автоответы", d, [["Готово", true]]);
+}
+// выбор, кому отвечать: галочки у конкретных людей
+async function pickChats() {
+  const d = document.createElement("div");
+  d.innerHTML = `<input placeholder="🔎 Поиск" style="margin-bottom:.5em"><div class="pk" style="max-height:45vh;overflow:auto"></div>
+    <label class="ck" style="margin-top:.6em"><input type="checkbox" id="pkall"><span>⚠ Всем в личных сообщениях</span></label>`;
+  const box = d.querySelector(".pk"), sel = new Set();
+  const draw = (q = "") => {
+    box.innerHTML = "";
+    [...chats.values()].filter((c) => c.isUser && c.title.toLowerCase().includes(q.toLowerCase())).slice(0, 80).forEach((c) => {
+      const l = document.createElement("label"); l.className = "ck";
+      l.innerHTML = `<input type="checkbox" ${sel.has(c.key) ? "checked" : ""}><span>${esc(c.title)}</span>`;
+      l.querySelector("input").onchange = (e) => e.target.checked ? sel.add(c.key) : sel.delete(c.key);
+      box.append(l);
+    });
+  };
+  d.querySelector("input").oninput = (e) => draw(e.target.value); draw();
+  if (!(await modal("Кому отвечать", d, [["Отмена", null], ["Дальше", true]]))) return null;
+  if (d.querySelector("#pkall").checked) return "all";
+  if (!sel.size) { toast("Никто не выбран"); return null; }
+  return [...sel];
 }
 async function deletedDialog() {
   const list = (await dbDeleted()).sort((a, b) => b.date - a.date).slice(0, 200);
@@ -1288,6 +1417,7 @@ function lockScreen() {
 function lockNow() { if (!S.pinHash) return toast("Сначала задай PIN: ☰ → Приватность"); lockScreen(); }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) clearBadge();
   if (document.hidden) hiddenAt = Date.now();
   else if (S.pinHash && S.autolockMin && Date.now() - hiddenAt > S.autolockMin * 60000 && hiddenAt) lockScreen();
 });
@@ -1328,6 +1458,7 @@ function bindUI() {
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
     ["⚙ Настройки и размер текста", settingsDialog],
+    ["🔔 Уведомления и звук", privacyDialog],
     ["👥 Аккаунты и боты", settingsDialog],
     ["🔗 Ссылка для друга", inviteDialog],
     ["🔐 Заблокировать сейчас", lockNow],
