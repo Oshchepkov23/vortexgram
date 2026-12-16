@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.2.0";
-import * as P from "./privacy.js?v=4.2.0";
+import * as V from "./voice.js?v=4.3.0";
+import * as P from "./privacy.js?v=4.3.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.2.0";
+const TG_URL = "./vendor/telegram.js?v=4.3.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ================= настройки =================
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
-  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none",
+  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none", videoMask: "none",
   silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
@@ -834,8 +834,8 @@ let VFXmod = null;
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.2.0");
-    const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx });
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.3.0");
+    const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
     tr.stop = () => { stop(); vf.stop(); if (FX?.vfx === vf) FX.vfx = null; };
@@ -854,7 +854,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.2.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.3.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -863,7 +863,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.2.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.3.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -965,17 +965,18 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.2.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.3.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
     <select id="vbg">${opt(VFXmod.BACKGROUNDS, S.videoBg)}</select>
     <div style="margin-top:.7em"><b>Эффект</b></div><select id="vfx">${opt(VFXmod.EFFECTS, S.videoFx)}</select>
+    <div style="margin-top:.7em"><b>Маска на лицо</b> <span class="hint">(ИИ следит за лицом)</span></div><select id="vmask">${opt(VFXmod.MASKS, S.videoMask)}</select>
     <div class="hint" style="margin-top:.6em">Меняется сразу, прямо во время звонка.</div>`;
-  const live = () => { S.videoBg = d.querySelector("#vbg").value; S.videoFx = d.querySelector("#vfx").value; FX?.vfx?.set(S.videoBg, S.videoFx); };
-  d.querySelector("#vbg").onchange = live; d.querySelector("#vfx").onchange = live;
-  const old = [S.videoBg, S.videoFx];
-  if (!(await modal("✨ Видео-эффекты", d, [["Отмена", null], ["Готово", true]]))) { [S.videoBg, S.videoFx] = old; FX?.vfx?.set(...old); }
+  const live = () => { S.videoBg = d.querySelector("#vbg").value; S.videoFx = d.querySelector("#vfx").value; S.videoMask = d.querySelector("#vmask").value; FX?.vfx?.set(S.videoBg, S.videoFx, S.videoMask); };
+  d.querySelector("#vbg").onchange = live; d.querySelector("#vfx").onchange = live; d.querySelector("#vmask").onchange = live;
+  const old = [S.videoBg, S.videoFx, S.videoMask];
+  if (!(await modal("✨ Видео-эффекты", d, [["Отмена", null], ["Готово", true]]))) { [S.videoBg, S.videoFx, S.videoMask] = old; FX?.vfx?.set(...old); }
   if (S.videoBg === "none" && old[0] !== "none") toast("⚠️ Защита фона выключена — собеседник видит комнату", 4000);
   save();
 }
@@ -1217,7 +1218,7 @@ function onPhoneMedia(u) {
   if (!PC) return;
   if (u["@type"] === "updatePhoneCallConnectionState") {
     if (u.connectionState === "connected" && !PC.connected) {
-      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); tone("ok"); setTimeout(watchLevel, 2500); keepAwake(true);
+      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); audioMode("play-and-record"); tone("ok"); setTimeout(watchLevel, 2500); keepAwake(true);
       setTimeout(() => { if (PC?.connected && !PC.muted) VC.toggleStreamP2p("audio", true).then(() => phoneBar()); }, 1500);
       PC.tick = setInterval(phoneBar, 1000);
     }
@@ -1251,7 +1252,7 @@ function failCall(text, e) { console.warn(text, e); callLog("ошибка: " + t
 async function hangUp(quiet = false, remote = false, why = "") {
   if (!PC) return; const p = PC; PC = null;
   p.log.push(`${fmtDur(Math.round((Date.now() - p.t0) / 1000))}  ${remote ? "завершил собеседник/сервер" : "звонок завершён на этом устройстве"}`); lastCallLog = p.log;
-  clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false);
+  clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false); setTimeout(() => audioMode("auto"), 1500);
   tone(null); clearInterval(p.tick); clearInterval(lvlT);
   try { VC?.stopPhoneCall(); } catch { /* */ }
   try { VC?.destroyPhoneCallState(); } catch { /* */ }
@@ -1268,7 +1269,40 @@ async function hangUp(quiet = false, remote = false, why = "") {
 }
 // ---------- звуки звонка: гудки, мелодия входящего, соединение, отбой ----------
 let toneCtx = null, toneT = null, toneKind = null;
-function toneAC() { if (!toneCtx || toneCtx.state === "closed") toneCtx = new AudioContext(); toneCtx.resume().catch(() => {}); return toneCtx; }
+function toneAC() {
+  if (!toneCtx || toneCtx.state === "closed") toneCtx = new AudioContext();
+  if (toneCtx.state !== "running") toneCtx.resume().catch(() => {}); // iOS «усыпляет» звук — бужу
+  return toneCtx;
+}
+// iPhone/iPad разрешают звук только после касания экрана. Разблокирую при первом же касании,
+// чтобы потом мелодия звонка и звук уведомлений играли всегда, даже без нажатия.
+let audioUnlocked = false;
+function unlockAudio() {
+  try {
+    const a = toneAC(), b = a.createBuffer(1, 1, 22050), src = a.createBufferSource();
+    src.buffer = b; src.connect(a.destination); src.start(0);
+    ringEl(); RING_EL.muted = true; RING_EL.play().then(() => { RING_EL.pause(); RING_EL.muted = false; }).catch(() => {});
+    audioUnlocked = a.state === "running";
+  } catch { /* */ }
+}
+["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, () => { if (!audioUnlocked || toneCtx?.state !== "running") unlockAudio(); }, { capture: true, passive: true }));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && toneCtx && toneCtx.state !== "running") toneCtx.resume().catch(() => {}); });
+// звук играет даже при беззвучном режиме и поверх других звуков (Safari 16.4+)
+function audioMode(kind) { try { if (navigator.audioSession) navigator.audioSession.type = kind; } catch { /* */ } }
+// запасной путь для мелодии: обычный <audio> со сгенерированным файлом — на iOS он надёжнее
+let RING_EL = null;
+function ringEl() {
+  if (RING_EL) return RING_EL;
+  const sr = 22050, notes = [659, 784, 988, 784, 988, 1175], len = Math.round(sr * 2.4), d = new Int16Array(len);
+  notes.forEach((f, k) => { const st = Math.round(k * 0.19 * sr), n = Math.round(0.17 * sr);
+    for (let i = 0; i < n; i++) { const env = Math.min(1, i / 200, (n - i) / 400); d[st + i] += Math.round(Math.sin(2 * Math.PI * f * i / sr) * 0.28 * env * 32767 * (1 - 0.5 * ((2 * f * i / sr) % 1))); } });
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + len * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, len * 2, true);
+  new Int16Array(buf, 44).set(d);
+  RING_EL = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" }))); RING_EL.loop = true; RING_EL.preload = "auto";
+  return RING_EL;
+}
 function beep(freq, dur, vol = 0.12, at = 0, type = "sine") {
   try {
     const a = toneAC(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
@@ -1280,10 +1314,17 @@ function beep(freq, dur, vol = 0.12, at = 0, type = "sine") {
 function tone(kind) {
   if (kind === toneKind) return;
   clearInterval(toneT); toneT = null; toneKind = kind;
+  if (RING_EL && !RING_EL.paused) { RING_EL.pause(); RING_EL.currentTime = 0; }
+  if (kind === "back") audioMode("playback");
   if (kind === "back") { const f = () => beep(425, 1.0, 0.1); f(); toneT = setInterval(f, 4000); } // гудки: 1 с звук, 3 с тишина
   else if (kind === "ring") {
-    const f = () => { [659, 784, 988, 784, 988, 1175].forEach((n, i) => beep(n, 0.17, 0.1, i * 0.19, "triangle")); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); };
-    f(); toneT = setInterval(f, 2400);
+    audioMode("playback");
+    const el = ringEl(); el.currentTime = 0;
+    el.play().then(() => { toneT = setInterval(() => navigator.vibrate?.([300, 150, 300]), 2400); }).catch(() => {
+      // <audio> не пустили — играю через Web Audio
+      const f = () => { [659, 784, 988, 784, 988, 1175].forEach((n, i) => beep(n, 0.17, 0.12, i * 0.19, "triangle")); navigator.vibrate?.([300, 150, 300]); };
+      f(); toneT = setInterval(f, 2400);
+    });
   } else if (kind === "busy") { [0, 0.5, 1.0].forEach((d) => beep(425, 0.3, 0.1, d)); toneKind = null; }
   else if (kind === "ok") { beep(523, 0.12, 0.09, 0, "triangle"); beep(784, 0.18, 0.09, 0.13, "triangle"); toneKind = null; }
   else if (kind === "end") { beep(784, 0.12, 0.08, 0, "triangle"); beep(523, 0.2, 0.08, 0.13, "triangle"); toneKind = null; }

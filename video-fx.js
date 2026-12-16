@@ -24,7 +24,31 @@ export const EFFECTS = {
   vapor: "🌸 Вейпорвейв",
 };
 
-let mpPromise = null;
+export const MASKS = {
+  none: "Без маски",
+  incognito: "🎭 Маска-инкогнито (лицо скрыто)",
+  pixel: "🟪 Пиксели на лице",
+  glasses: "🕶 Тёмные очки",
+  cyber: "🤖 Кибер-визор",
+  crown: "👑 Корона",
+  cat: "🐱 Кошачьи ушки",
+  devil: "😈 Рожки",
+  halo: "😇 Нимб",
+};
+
+let mpPromise = null, facePromise = null;
+async function loadFace() {
+  if (!facePromise) facePromise = (async () => {
+    const mp = await import("./vendor/mp/vision_bundle.mjs");
+    const files = await mp.FilesetResolver.forVisionTasks(new URL("./vendor/mp", import.meta.url).href);
+    const make = (delegate) => mp.FaceDetector.createFromOptions(files, {
+      baseOptions: { modelAssetPath: new URL("./vendor/mp/face_detector.tflite", import.meta.url).href, delegate },
+      runningMode: "VIDEO", minDetectionConfidence: 0.45,
+    });
+    try { return await make("GPU"); } catch { return await make("CPU"); }
+  })();
+  return facePromise;
+}
 async function loadSegmenter() {
   if (!mpPromise) mpPromise = (async () => {
     const mp = await import("./vendor/mp/vision_bundle.mjs");
@@ -42,11 +66,13 @@ export class VideoFX {
   constructor(opts = {}) {
     this.bg = opts.bg || "blur";
     this.effect = opts.effect || "none";
+    this.mask = opts.mask || "none"; this.face = null; this.fd = null;
     this.fps = opts.fps || 24;
     this.seg = null; this.ready = false; this.failed = false;
     this.t0 = performance.now(); this.lastTs = -1; this.personSeen = 0;
   }
-  set(bg, effect) { if (bg) this.bg = bg; if (effect) this.effect = effect; }
+  set(bg, effect, mask) { if (bg) this.bg = bg; if (effect) this.effect = effect; if (mask) this.mask = mask; if (this.mask !== "none") this.loadFaceOnce(); }
+  loadFaceOnce() { if (!this.fdP) this.fdP = loadFace().then((f) => { this.fd = f; }).catch((e) => console.warn("face", e)); }
 
   async start(raw) {
     this.raw = raw;
@@ -69,6 +95,7 @@ export class VideoFX {
     this.person = Object.assign(document.createElement("canvas"), { width: W, height: H }); this.p = this.person.getContext("2d");
     this.stars = Array.from({ length: 140 }, () => [Math.random(), Math.random(), Math.random() * 1.6 + 0.3, Math.random() * 6]);
     this.drops = Array.from({ length: Math.ceil(W / 16) }, () => Math.random() * H);
+    if (this.mask !== "none") this.loadFaceOnce();
     loadSegmenter().then((s) => { this.seg = s; this.ready = true; }).catch((e) => { console.warn("segmenter", e); this.failed = true; });
     this.stream = this.out.captureStream(this.fps);
     this.timer = setInterval(() => this.frame(), 1000 / this.fps);
@@ -204,12 +231,101 @@ export class VideoFX {
     p.globalCompositeOperation = "source-over";
   }
 
+  // ---------- лицо: где глаза, нос, рот (для масок) ----------
+  trackFace() {
+    if (!this.fd || this.mask === "none") return;
+    this.ff = (this.ff || 0) + 1; if (this.ff % 2) return; // через кадр — хватает, движение сглаживаю
+    let ts = performance.now(); if (ts <= this.lastTs) ts = this.lastTs + 1; this.lastTs = ts;
+    let r; try { r = this.fd.detectForVideo(this.small, ts); } catch { return; }
+    const d = r?.detections?.[0];
+    if (!d) { if (this.face) this.face.miss = (this.face.miss || 0) + 1; if (this.face?.miss > 8) this.face = null; return; }
+    const kx = this.W / this.small.width, ky = this.H / this.small.height, b = d.boundingBox, kp = d.keypoints || [];
+    const P = (i) => kp[i] ? [kp[i].x * this.W, kp[i].y * this.H] : null;
+    const nf = { x: b.originX * kx, y: b.originY * ky, w: b.width * kx, h: b.height * ky, re: P(0), le: P(1), nose: P(2), mouth: P(3), miss: 0 };
+    if (!nf.re || !nf.le) { nf.re = [nf.x + nf.w * 0.3, nf.y + nf.h * 0.38]; nf.le = [nf.x + nf.w * 0.7, nf.y + nf.h * 0.38]; }
+    const f = this.face, k = 0.45; // плавно, без дрожания
+    if (f) for (const key of ["x", "y", "w", "h"]) nf[key] = f[key] + (nf[key] - f[key]) * k;
+    if (f) for (const key of ["re", "le", "nose", "mouth"]) if (f[key] && nf[key]) nf[key] = [f[key][0] + (nf[key][0] - f[key][0]) * k, f[key][1] + (nf[key][1] - f[key][1]) * k];
+    this.face = nf;
+  }
+  drawMask(t) {
+    const f = this.face, o = this.o; if (!f || this.mask === "none") return;
+    const [rx, ry] = f.re, [lx, ly] = f.le, ang = Math.atan2(ly - ry, lx - rx), eyeD = Math.hypot(lx - rx, ly - ry) || f.w * 0.4;
+    const cx = (rx + lx) / 2, cy = (ry + ly) / 2, u = eyeD; // единица масштаба — расстояние между глазами
+    o.save(); o.translate(cx, cy); o.rotate(ang);
+    const rr = (x, y, w, h, r) => { o.beginPath(); o.roundRect ? o.roundRect(x, y, w, h, r) : o.rect(x, y, w, h); };
+    switch (this.mask) {
+      case "glasses": {
+        const g = o.createLinearGradient(0, -u * 0.3, 0, u * 0.3); g.addColorStop(0, "#222"); g.addColorStop(1, "#000");
+        o.fillStyle = g; o.strokeStyle = "#111"; o.lineWidth = u * 0.06;
+        for (const sx of [-0.5, 0.5]) { rr(sx * u - u * 0.42, -u * 0.27, u * 0.84, u * 0.52, u * 0.2); o.fill(); o.stroke(); }
+        o.beginPath(); o.moveTo(-u * 0.08, -u * 0.12); o.quadraticCurveTo(0, -u * 0.2, u * 0.08, -u * 0.12); o.stroke();
+        o.fillStyle = "rgba(255,255,255,.35)"; for (const sx of [-0.5, 0.5]) { o.beginPath(); o.ellipse(sx * u - u * 0.18, -u * 0.12, u * 0.12, u * 0.05, -0.4, 0, 7); o.fill(); }
+        break;
+      }
+      case "cyber": {
+        o.shadowColor = "#00f6ff"; o.shadowBlur = u * 0.4; o.fillStyle = "rgba(0,240,255,.75)";
+        rr(-u * 1.05, -u * 0.18, u * 2.1, u * 0.34, u * 0.17); o.fill();
+        const sx = Math.sin(t * 3) * u * 0.85; o.fillStyle = "#fff"; o.shadowColor = "#f0f"; o.beginPath(); o.arc(sx, 0, u * 0.09, 0, 7); o.fill();
+        break;
+      }
+      case "crown": {
+        const top = -(f.h * 0.6), w = u * 1.6, h = u * 0.75;
+        const g = o.createLinearGradient(0, top - h, 0, top); g.addColorStop(0, "#fff3a0"); g.addColorStop(0.5, "#ffc400"); g.addColorStop(1, "#c88a00");
+        o.fillStyle = g; o.strokeStyle = "#8a5a00"; o.lineWidth = u * 0.04;
+        o.beginPath(); o.moveTo(-w / 2, top); o.lineTo(-w / 2, top - h * 0.55); o.lineTo(-w / 4, top - h * 0.25); o.lineTo(0, top - h); o.lineTo(w / 4, top - h * 0.25); o.lineTo(w / 2, top - h * 0.55); o.lineTo(w / 2, top); o.closePath(); o.fill(); o.stroke();
+        [["#e5484d", -w / 3], ["#3b82f6", 0], ["#22c55e", w / 3]].forEach(([c, x]) => { o.fillStyle = c; o.beginPath(); o.arc(x, top - h * 0.18, u * 0.08, 0, 7); o.fill(); });
+        o.fillStyle = `rgba(255,255,255,${0.5 + 0.5 * Math.sin(t * 4)})`; o.beginPath(); o.arc(0, top - h, u * 0.06, 0, 7); o.fill();
+        break;
+      }
+      case "cat": case "devil": {
+        const top = -(f.h * 0.62), devil = this.mask === "devil";
+        for (const s of [-1, 1]) {
+          o.fillStyle = devil ? "#d01f2a" : "#3a2a22"; o.beginPath();
+          if (devil) { o.moveTo(s * u * 0.45, top); o.quadraticCurveTo(s * u * 0.95, top - u * 0.35, s * u * 0.75, top - u * 0.85); o.quadraticCurveTo(s * u * 0.7, top - u * 0.35, s * u * 0.2, top); }
+          else { o.moveTo(s * u * 0.25, top); o.lineTo(s * u * 0.7, top - u * 0.85); o.lineTo(s * u * 1.0, top + u * 0.05); }
+          o.closePath(); o.fill();
+          if (!devil) { o.fillStyle = "#ff9fb4"; o.beginPath(); o.moveTo(s * u * 0.4, top - u * 0.05); o.lineTo(s * u * 0.68, top - u * 0.6); o.lineTo(s * u * 0.85, top - u * 0.02); o.closePath(); o.fill(); }
+        }
+        if (!devil && f.nose) { // усы
+          o.strokeStyle = "rgba(40,30,30,.85)"; o.lineWidth = u * 0.035; const ny = u * 0.62;
+          for (const s of [-1, 1]) for (const k of [-0.12, 0, 0.12]) { o.beginPath(); o.moveTo(s * u * 0.25, ny); o.lineTo(s * u * 0.95, ny + k * u * 1.5); o.stroke(); }
+          o.fillStyle = "#ff7aa0"; o.beginPath(); o.ellipse(0, u * 0.5, u * 0.11, u * 0.08, 0, 0, 7); o.fill();
+        }
+        break;
+      }
+      case "halo": {
+        const top = -(f.h * 0.85); o.strokeStyle = "#ffe066"; o.shadowColor = "#fff6b0"; o.shadowBlur = u * 0.5; o.lineWidth = u * 0.12;
+        o.beginPath(); o.ellipse(0, top + Math.sin(t * 2) * u * 0.05, u * 0.75, u * 0.2, 0, 0, 7); o.stroke(); break;
+      }
+      case "incognito": case "pixel": break;
+    }
+    o.restore();
+    if (this.mask === "pixel" || this.mask === "incognito") {
+      // лицо закрыто полностью — даже по лицу не узнать
+      const x = Math.max(0, f.x - f.w * 0.12), y = Math.max(0, f.y - f.h * 0.35), w = Math.min(this.W - x, f.w * 1.24), h = Math.min(this.H - y, f.h * 1.5);
+      if (this.mask === "pixel") {
+        const n = 9; this.ti.drawImage(this.video, x, y, w, h, 0, 0, n, Math.round(n * h / w));
+        o.imageSmoothingEnabled = false; o.drawImage(this.tiny, 0, 0, n, Math.round(n * h / w), x, y, w, h); o.imageSmoothingEnabled = true;
+      } else {
+        o.save(); o.translate(x + w / 2, y + h * 0.55); o.rotate(ang);
+        const g = o.createRadialGradient(-w * 0.12, -h * 0.15, w * 0.05, 0, 0, w * 0.6); g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#cfd6e4");
+        o.fillStyle = g; o.beginPath(); o.ellipse(0, 0, w * 0.5, h * 0.52, 0, 0, 7); o.fill();
+        o.fillStyle = "#1b1b24"; for (const s of [-1, 1]) { o.beginPath(); o.ellipse(s * w * 0.18, -h * 0.1, w * 0.11, h * 0.05, s * 0.25, 0, 7); o.fill(); }
+        o.strokeStyle = "#1b1b24"; o.lineWidth = w * 0.025; o.beginPath(); o.arc(0, h * 0.12, w * 0.14, 0.2, Math.PI - 0.2); o.stroke();
+        o.strokeStyle = `hsl(${(t * 50) % 360} 90% 60%)`; o.lineWidth = w * 0.02; o.beginPath(); o.moveTo(-w * 0.3, h * 0.3); o.lineTo(w * 0.3, h * 0.3); o.stroke();
+        o.restore();
+      }
+    }
+  }
+
   frame() {
     if (!this.video || this.video.readyState < 2) return;
     const t = (performance.now() - this.t0) / 1000, { o, W, H } = this;
     const hasPerson = this.updateMask();
     o.globalCompositeOperation = "source-over"; o.globalAlpha = 1; o.filter = "none";
-    if (this.bg === "none" && this.effect === "none") { o.drawImage(this.video, 0, 0, W, H); return; }
+    this.trackFace();
+    if (this.bg === "none" && this.effect === "none") { o.drawImage(this.video, 0, 0, W, H); this.drawMask(t); return; }
     if (!hasPerson) {
       // ИИ ещё не готов или человека не видно — ничего лишнего не показываю
       this.drawBackground(t);
@@ -224,5 +340,6 @@ export class VideoFX {
     if (this.effect === "glow") { o.save(); o.shadowColor = `hsl(${(t * 60) % 360} 100% 60%)`; o.shadowBlur = 28; o.drawImage(this.person, 0, 0); o.restore(); }
     o.drawImage(this.person, 0, 0);
     if (this.effect === "holo" && Math.random() < 0.06) { o.globalAlpha = 0.5; o.drawImage(this.person, (Math.random() - 0.5) * 14, 0); o.globalAlpha = 1; }
+    this.drawMask(t);
   }
 }

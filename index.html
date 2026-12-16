@@ -91,7 +91,7 @@ textarea { resize: none; }
 #phonebar .cb-btns button.pb-off { background: #ffffffe0; color: #222; }
 #phonebar .pb-red { background: #e5484d !important; border: none !important; } #phonebar .pb-green { background: #2fb36d !important; border: none !important; animation: pbbtn 1.2s ease-in-out infinite; }
 @keyframes pbbtn { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-@media (prefers-reduced-motion: reduce) { #phonebar *, #phonebar { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { #phonebar, #phonebar .pb-wave i { animation: none !important; } #phonebar .pb-ring { animation-duration: 3.6s !important; } }
 #phonebar .pb-vid { display: none; position: relative; margin: -.4em -.2em .5em; border-radius: 18px; overflow: hidden; background: #000; }
 #phonebar.video { inset: 0; top: 0; left: 0; transform: none; width: 100vw; height: 100dvh; max-width: none; border-radius: 0; padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + .6em); display: flex; flex-direction: column; animation: none; background: #000; border: 0; }
 #phonebar.video .pb-vid { display: block; flex: 1; margin: 0; border-radius: 0; min-height: 0; }
@@ -180,6 +180,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=4.2.0"></script>
+<script type="module" src="app.js?v=4.3.0"></script>
 </body>
 </html>
