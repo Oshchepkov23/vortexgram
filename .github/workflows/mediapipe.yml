@@ -16,7 +16,7 @@ jobs:
         run: |
           set -e
           mkdir -p vendor/mp && cd /tmp && npm pack @mediapipe/tasks-vision@0.10.14 && tar xzf mediapipe-tasks-vision-0.10.14.tgz
-          cp package/vision_bundle.mjs package/LICENSE "$GITHUB_WORKSPACE/vendor/mp/"
+          cp package/vision_bundle.mjs "$GITHUB_WORKSPACE/vendor/mp/"; cp package/README.md "$GITHUB_WORKSPACE/vendor/mp/README-mediapipe.md" || true
           cp package/wasm/vision_wasm_internal.js package/wasm/vision_wasm_internal.wasm package/wasm/vision_wasm_nosimd_internal.js package/wasm/vision_wasm_nosimd_internal.wasm "$GITHUB_WORKSPACE/vendor/mp/"
           curl -fsSL -o "$GITHUB_WORKSPACE/vendor/mp/selfie_segmenter.tflite" https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
           curl -fsSL -o "$GITHUB_WORKSPACE/vendor/mp/face_detector.tflite" https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite
