@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.3.0";
-import * as P from "./privacy.js?v=4.3.0";
+import * as V from "./voice.js?v=4.4.0";
+import * as P from "./privacy.js?v=4.4.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.3.0";
+const TG_URL = "./vendor/telegram.js?v=4.4.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -834,7 +834,7 @@ let VFXmod = null;
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.3.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.4.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -854,7 +854,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.3.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.4.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -863,7 +863,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.3.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.4.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -965,7 +965,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.3.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.4.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1346,6 +1346,21 @@ function watchLevel() {
   }, 90);
 }
 
+// ---------- иконки кнопок звонка ----------
+const IC = {
+  phone: '<path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/>',
+  hang: '<path transform="rotate(135 12 12)" d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/>',
+  mic: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 17.5V21M8.5 21h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  micoff: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 17.5V21M8.5 21h7M4 3l16 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  cam: '<rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/>',
+  camoff: '<rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  fx: '<path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6 1.6.7-1.6.7L5 19.6l-.7-1.6L2.7 17.3l1.6-.7z"/>',
+  voice: '<path d="M4 4h7v7.5c0 2.5-1.6 4.5-3.5 4.5S4 14 4 11.5zM13 8h7v7.5c0 2.5-1.6 4.5-3.5 4.5S13 18 13 15.5z" opacity=".95"/><circle cx="6" cy="8" r=".9" fill="#000"/><circle cx="9" cy="8" r=".9" fill="#000"/><circle cx="15" cy="12" r=".9" fill="#000"/><circle cx="18" cy="12" r=".9" fill="#000"/>',
+  bell: '<path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+};
+const svg = (k) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`;
+const rbtn = (id, icon, label, cls = "") => `<button id="${id}" class="rb ${cls}"><span class="ri">${svg(icon)}</span><span class="rl">${label}</span></button>`;
+function setRb(b, sel, icon, label, off) { const e = b.querySelector(sel); if (!e) return; e.querySelector(".ri").innerHTML = svg(icon); e.querySelector(".rl").textContent = label; e.classList.toggle("on", !!off); }
 function phoneBar() {
   let b = $("#phonebar");
   if (!PC) { b?.remove(); clearInterval(lvlT); return; }
@@ -1358,11 +1373,11 @@ function phoneBar() {
       <div class="pb-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div class="pb-emo"></div><div class="pb-hint">сверь эмодзи с собеседником — если одинаковые, звонок защищён</div>
       <div class="cb-btns">${incoming
-        ? `<button id="pbno" class="pb-red">✖ Отклонить</button><button id="pbsil">🔕 Тише</button><button id="pbyes" class="pb-green">📞 Принять</button>`
-        : `<button id="pbmic"></button><button id="pbcam"></button><button id="pbvfx">✨ Эффекты</button><button id="pbvoice"></button><button id="pbend" class="pb-red">📞 Завершить</button>`}</div>`;
+        ? rbtn("pbno", "hang", "Отклонить", "red") + rbtn("pbsil", "bell", "Тише") + rbtn("pbyes", "phone", "Принять", "green")
+        : rbtn("pbmic", "mic", "Микрофон") + rbtn("pbcam", "cam", "Камера") + rbtn("pbvfx", "fx", "Эффекты") + rbtn("pbvoice", "voice", "Голос") + rbtn("pbend", "hang", "Завершить", "red")}</div>`;
     const ch = chats.get(String(PC.user?.id || ""));
     avaEl(b.querySelector(".pb-ava"), PC.title, String(PC.user?.id || PC.title), ch?.ava);
-    if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; b.querySelector("#pbsil").onclick = (e) => { ring(false); e.target.disabled = true; }; }
+    if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; b.querySelector("#pbsil").onclick = (e) => { ring(false); e.currentTarget.disabled = true; }; }
     else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbcam").onclick = togglePhoneCam; b.querySelector("#pbvfx").onclick = pickVideoFx; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbend").onclick = () => hangUp(); }
   }
   const vids = PC.connected ? VC?.getStreams?.() : null;
@@ -1371,12 +1386,12 @@ function phoneBar() {
   const setV = (el, st) => { if (!el) return; el.style.display = st ? "" : "none"; if (el.srcObject !== (st || null)) { el.srcObject = st || null; if (st) el.play?.().catch(() => {}); } };
   setV(b.querySelector(".pb-remote"), rv); setV(b.querySelector(".pb-self"), sv);
   const selfEl = b.querySelector(".pb-self"); if (selfEl && !selfEl.onclick) selfEl.onclick = () => b.classList.toggle("swap");
-  const cam = b.querySelector("#pbcam"); if (cam) { cam.disabled = !PC.connected; cam.textContent = PC.cam ? "🚫 Камера" : "🎥 Камера"; }
+  const cam = b.querySelector("#pbcam"); if (cam) { cam.disabled = !PC.connected; setRb(b, "#pbcam", PC.cam ? "cam" : "camoff", PC.cam ? "Камера вкл" : "Камера", !PC.cam); }
   b.querySelector(".pb-st").textContent = PC.reconnecting ? "🟠 связь пропала, восстанавливаю…" : PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
   b.querySelector(".pb-emo").textContent = PC.emojis || "";
   b.querySelector(".pb-hint").style.display = PC.emojis ? "" : "none";
   const mic = b.querySelector("#pbmic");
-  if (mic) { mic.disabled = !PC.connected; mic.textContent = PC.muted ? "🎤 Включить микрофон" : "🔇 Выключить микрофон"; mic.classList.toggle("pb-off", !!PC.muted); b.querySelector("#pbvoice").textContent = "🎭 " + short(FX?.voice || S.voicePreset); }
+  if (mic) { mic.disabled = !PC.connected; setRb(b, "#pbmic", PC.muted ? "micoff" : "mic", PC.muted ? "Без звука" : "Микрофон", PC.muted); b.querySelector("#pbvoice .rl").textContent = short(FX?.voice || S.voicePreset).replace("Мой голос (без эф…", "Мой голос"); }
 }
 window.addEventListener("beforeunload", () => { if (PC?.id) try { client.invoke(new TG.Api.phone.DiscardCall({ peer: new TG.Api.InputPhoneCall({ id: PC.id, accessHash: PC.accessHash }), duration: 0, reason: new TG.Api.PhoneCallDiscardReasonHangup(), connectionId: 0 })); } catch { /* */ } });
 

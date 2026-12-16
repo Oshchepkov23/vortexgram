@@ -22,6 +22,15 @@ body.contrast { --bg: #000; --side: #000; --hover: #222; --sel: #ffd400; --fg: #
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: var(--fs)/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
 button { font: inherit; color: inherit; background: var(--side); border: 1px solid var(--acc); border-radius: 12px; padding: .5em .9em; cursor: pointer; }
+button.callic { width: 2.35em; height: 2.35em; padding: 0; margin: 0 .12em; border: none; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--acc) 30%, transparent), color-mix(in srgb, var(--acc) 12%, transparent));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc) 55%, transparent); transition: transform .15s, background .2s, box-shadow .2s; }
+button.callic svg { width: 1.2em; height: 1.2em; fill: var(--acc); transition: fill .2s; }
+button.callic:hover, button.callic:active { background: var(--acc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 25%, transparent), 0 0 18px color-mix(in srgb, var(--acc) 60%, transparent); }
+button.callic:hover svg, button.callic:active svg { fill: #fff; } button.callic:active { transform: scale(.9); }
+#callbtn:hover { background: #2fb36d; box-shadow: 0 0 0 4px #2fb36d40, 0 0 18px #2fb36d99; }
+#callbtn svg { transform-origin: 50% 50%; } #callbtn:hover svg { animation: icring .5s ease-in-out 2; }
+@keyframes icring { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
 button.flat { border: none; background: transparent; padding: .35em .55em; font-size: 1.2em; }
 button.main { background: var(--acc); color: #fff; border: none; font-weight: 600; }
 body.contrast button.main { color: #000; }
@@ -91,6 +100,17 @@ textarea { resize: none; }
 #phonebar .cb-btns button.pb-off { background: #ffffffe0; color: #222; }
 #phonebar .pb-red { background: #e5484d !important; border: none !important; } #phonebar .pb-green { background: #2fb36d !important; border: none !important; animation: pbbtn 1.2s ease-in-out infinite; }
 @keyframes pbbtn { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+#phonebar .cb-btns { justify-content: center; gap: .9em; flex-wrap: wrap; }
+#phonebar .cb-btns button.rb { flex: none; min-width: 0; width: auto; background: none !important; border: none !important; padding: 0; color: #fff; display: flex; flex-direction: column; align-items: center; gap: .3em; animation: none; }
+#phonebar .rb .ri { width: 3.6em; height: 3.6em; border-radius: 50%; display: grid; place-items: center; background: #ffffff26; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px #ffffff33; transition: transform .15s, background .2s; }
+#phonebar .rb .ri svg { width: 1.6em; height: 1.6em; color: #fff; }
+#phonebar .rb .rl { font-size: .72em; color: #ffffffd0; max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#phonebar .rb:active .ri { transform: scale(.9); } #phonebar .rb:disabled { opacity: .45; }
+#phonebar .rb.on .ri { background: #fff; } #phonebar .rb.on .ri svg { color: #1a1a2a; }
+#phonebar .rb.red .ri { background: #e5484d; box-shadow: 0 6px 20px #e5484d66; } #phonebar .rb.green .ri { background: #2fb36d; box-shadow: 0 6px 20px #2fb36d77; animation: pbbtn 1.2s ease-in-out infinite; }
+#phonebar .rb.green .ri svg { animation: icring 1s ease-in-out infinite; }
+#phonebar .rb.red .ri svg { width: 1.8em; height: 1.8em; }
 @media (prefers-reduced-motion: reduce) { #phonebar, #phonebar .pb-wave i { animation: none !important; } #phonebar .pb-ring { animation-duration: 3.6s !important; } }
 #phonebar .pb-vid { display: none; position: relative; margin: -.4em -.2em .5em; border-radius: 18px; overflow: hidden; background: #000; }
 #phonebar.video { inset: 0; top: 0; left: 0; transform: none; width: 100vw; height: 100dvh; max-width: none; border-radius: 0; padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + .6em); display: flex; flex-direction: column; animation: none; background: #000; border: 0; }
@@ -162,8 +182,8 @@ input[type=range] { padding: 0; }
       <button class="flat" id="back">←</button>
       <div class="ava" id="cava"></div>
       <div class="mid"><div id="ctitle"></div><div id="csub"></div></div>
-      <button class="flat" id="vcallbtn" title="Видеозвонок">📹</button>
-      <button class="flat" id="callbtn" title="Позвонить или голосовой чат">📞</button>
+      <button class="callic" id="vcallbtn" title="Видеозвонок" aria-label="Видеозвонок"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/></svg></button>
+      <button class="callic" id="callbtn" title="Позвонить или голосовой чат" aria-label="Позвонить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/></svg></button>
       <button class="flat" id="chatmenu" title="Ещё">⋮</button>
     </div>
     <div id="emptychat">Выбери чат слева<br><span style="font-size:.8em">☰ — все функции VortexGram</span></div>
@@ -180,6 +200,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=4.3.0"></script>
+<script type="module" src="app.js?v=4.4.0"></script>
 </body>
 </html>
