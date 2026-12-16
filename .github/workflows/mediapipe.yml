@@ -1,0 +1,29 @@
+name: Fetch MediaPipe (видео-эффекты)
+on:
+  push:
+    paths: [".github/workflows/mediapipe.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Download
+        run: |
+          set -e
+          mkdir -p vendor/mp && cd /tmp && npm pack @mediapipe/tasks-vision@0.10.14 && tar xzf mediapipe-tasks-vision-0.10.14.tgz
+          cp package/vision_bundle.mjs package/LICENSE "$GITHUB_WORKSPACE/vendor/mp/"
+          cp package/wasm/vision_wasm_internal.js package/wasm/vision_wasm_internal.wasm package/wasm/vision_wasm_nosimd_internal.js package/wasm/vision_wasm_nosimd_internal.wasm "$GITHUB_WORKSPACE/vendor/mp/"
+          curl -fsSL -o "$GITHUB_WORKSPACE/vendor/mp/selfie_segmenter.tflite" https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
+          curl -fsSL -o "$GITHUB_WORKSPACE/vendor/mp/face_detector.tflite" https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite
+          ls -la "$GITHUB_WORKSPACE/vendor/mp"
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/mp
+          git diff --cached --quiet || (git commit -m "MediaPipe для видео-эффектов" && git push)
