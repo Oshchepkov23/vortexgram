@@ -54,7 +54,9 @@ export class VideoFX {
     v.muted = true; v.playsInline = true; v.autoplay = true; v.srcObject = raw;
     await v.play().catch(() => {});
     const st = raw.getVideoTracks()[0]?.getSettings?.() || {};
-    const W = this.W = st.width || v.videoWidth || 640, H = this.H = st.height || v.videoHeight || 480;
+    // обрабатываю не больше 640 px по ширине — на iPad так быстро и без рывков
+    let W = st.width || v.videoWidth || 640, H = st.height || v.videoHeight || 480;
+    const k = Math.min(1, 640 / Math.max(W, H)); W = this.W = Math.round(W * k / 2) * 2; H = this.H = Math.round(H * k / 2) * 2;
     this.out = Object.assign(document.createElement("canvas"), { width: W, height: H });
     this.o = this.out.getContext("2d");
     // маленькие холсты: для ИИ, маски, размытия
@@ -82,8 +84,12 @@ export class VideoFX {
   // ---------- маска человека ----------
   updateMask() {
     const { small, s, seg } = this;
+    if (!seg) { s.drawImage(this.video, 0, 0, small.width, small.height); return false; }
+    // если устройство не успевает — ИИ смотрит через кадр, а картинка всё равно идёт плавно
+    this.fc = (this.fc || 0) + 1;
+    if (this.slow && this.fc % 2 && performance.now() - this.personSeen < 700) return true;
     s.drawImage(this.video, 0, 0, small.width, small.height);
-    if (!seg) return false;
+    const t1 = performance.now();
     let ts = performance.now(); if (ts <= this.lastTs) ts = this.lastTs + 1; this.lastTs = ts;
     let ok = false;
     try {
@@ -102,6 +108,7 @@ export class VideoFX {
       });
     } catch (e) { console.warn("seg", e); return false; }
     if (ok) { this.m.putImageData(this.maskData, 0, 0); this.personSeen = performance.now(); }
+    const dt = performance.now() - t1; this.avg = (this.avg || dt) * 0.9 + dt * 0.1; this.slow = this.avg > 22;
     return ok || performance.now() - this.personSeen < 700;
   }
 

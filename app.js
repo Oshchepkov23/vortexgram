@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.0.0";
-import * as P from "./privacy.js?v=4.0.0";
+import * as V from "./voice.js?v=4.1.0";
+import * as P from "./privacy.js?v=4.1.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.0.0";
+const TG_URL = "./vendor/telegram.js?v=4.1.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -834,7 +834,7 @@ let VFXmod = null;
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.0.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.1.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -847,13 +847,14 @@ async function fxCamera(raw) {
   }
 }
 async function fxMicStream(constraints) {
+  if (FX && constraints?.video) constraints = { ...constraints, video: { ...(typeof constraints.video === "object" ? constraints.video : {}), width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } };
   const raw = await realGUM(constraints);
   if (!FX) return raw;
   if (constraints?.video && !constraints?.audio) return new MediaStream([await fxCamera(raw)]);
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.0.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.1.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -862,7 +863,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.0.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.1.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -897,7 +898,7 @@ async function voiceChat(c = current, video = false) {
     await loadVC(); fxStart();
     const ctx = new AudioContext(); await ctx.resume().catch(() => {});
     const el = document.createElement("audio"); el.autoplay = true; el.playsInline = true; document.body.append(el);
-    GC = { chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, conn: false, wantCam: video, state: "подключаюсь…" };
+    GC = { log: [], t0: Date.now(), chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, conn: false, wantCam: video, state: "подключаюсь…" };
     callBar();
     const myId = String(me.id);
     const params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
@@ -914,7 +915,7 @@ async function voiceChat(c = current, video = false) {
 }
 function onCallUpdate(u) {
   if (!GC) return;
-  if (u["@type"] === "updateGroupCallConnectionState") { GC.state = { connecting: "подключаюсь…", connected: "в эфире", reconnecting: "переподключаюсь…", disconnected: "отключено" }[u.connectionState] || GC.state; if (u.connectionState === "connected" && !GC.conn) { GC.conn = true; if (GC.wantCam) setTimeout(() => GC && !GC.cam && toggleGroupCam(), 800); } if (u.connectionState === "disconnected") leaveVoiceChat(); }
+  if (u["@type"] === "updateGroupCallConnectionState") { GC.state = { connecting: "подключаюсь…", connected: "в эфире", reconnecting: "переподключаюсь…", disconnected: "отключено" }[u.connectionState] || GC.state; if (u.connectionState) callLog("соединение: " + u.connectionState); if (u.connectionState === "connected" && !GC.conn) { GC.conn = true; keepAwake(true); if (GC.wantCam) setTimeout(() => GC && !GC.cam && toggleGroupCam(), 800); } if (u.connectionState === "connected") { clearTimeout(GC.lostT); GC.lostT = null; } if (u.connectionState === "disconnected" && !GC.lostT) GC.lostT = setTimeout(() => { if (GC && GC.state !== "в эфире") { leaveVoiceChat(true); info("🎙 Связь оборвалась", "Нет связи больше 20 секунд."); } }, 20000); }
   if (u["@type"] === "updateGroupCallStreams" && u.userId) GC.speaking[u.userId] = u.amplitude || 0;
   callBar();
 }
@@ -964,7 +965,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.0.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.1.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -983,7 +984,7 @@ async function pickCallVoice() {
   fxSet(v); toast("🎭 Голос: " + v); callBar(); phoneBar();
 }
 async function leaveVoiceChat(quiet = false) {
-  if (!GC) return; const g = GC; GC = null;
+  if (!GC) return; const g = GC; GC = null; lastCallLog = g.log; keepAwake(false);
   clearInterval(g.timer);
   try { VC?.leaveGroupCall(); } catch { /* */ }
   try { await client.invoke(new TG.Api.phone.LeaveGroupCall({ call: g.call, source: g.ssrc || 0 })); } catch { /* */ }
@@ -1040,6 +1041,31 @@ async function toggleGroupCam() {
 }
 window.addEventListener("beforeunload", () => { if (GC) { try { client.invoke(new TG.Api.phone.LeaveGroupCall({ call: GC.call, source: GC.ssrc || 0 })); } catch { /* */ } } });
 
+// ---------- экран не гаснет во время звонка (иначе iPad засыпает и звонок рвётся) ----------
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on) { if (!wakeLock && "wakeLock" in navigator && document.visibilityState === "visible") { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } }
+    else { await wakeLock?.release(); wakeLock = null; }
+  } catch { /* не поддерживается */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && (PC || GC)) keepAwake(true);
+  if (document.visibilityState === "hidden" && PC) callLog("приложение свёрнуто — iPad может остановить звонок");
+});
+// журнал звонка: что происходило и почему оборвалось
+let lastCallLog = [];
+function callLog(msg) {
+  const L = PC?.log || GC?.log; if (!L) return;
+  const base = (PC || GC).t0 || Date.now();
+  L.push(`${fmtDur(Math.round((Date.now() - base) / 1000))}  ${msg}`); if (L.length > 200) L.shift();
+}
+function showCallLog() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint">Сфоткай это и отправь — по журналу видно, почему звонок прервался.</div><pre style="white-space:pre-wrap;font-size:.8em;max-height:55vh;overflow:auto">${esc(lastCallLog.join("\n") || "Звонков пока не было")}</pre>`;
+  modal("📋 Журнал последнего звонка", d, [["OK", true]]);
+}
+
 // ================= звонки один на один (со сменой голоса) =================
 // Шифрование и сигналинг — как в официальных приложениях Telegram (phoneCallState из Telegram Web A, GPL-3.0)
 let PC = null;
@@ -1060,7 +1086,7 @@ async function phoneCall(c = current, video = false) {
   if (String(c.entity?.id) === String(me.id)) return toast("Себе позвонить нельзя 🙂");
   try {
     await loadVC(); fxStart();
-    PC = { out: true, video, user: c.entity, title: c.title, state: "requesting", status: video ? "видеозвонок…" : "звоню…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
+    PC = { log: [], t0: Date.now(), out: true, video, user: c.entity, title: c.title, state: "requesting", status: video ? "видеозвонок…" : "звоню…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
     phoneBar();
     // заранее спрашиваю доступ к микрофону, пока человек рядом
     try { (await realGUM({ audio: true, video })).getTracks().forEach((t) => t.stop()); } catch { throw new Error(video ? "нет доступа к камере или микрофону" : "нет доступа к микрофону"); }
@@ -1098,7 +1124,7 @@ async function onPhoneUpdate(u) {
     if (PC || GC) { client.invoke(new A.phone.DiscardCall({ peer: new A.InputPhoneCall({ id: call.id, accessHash: call.accessHash }), duration: 0, reason: new A.PhoneCallDiscardReasonBusy(), connectionId: 0 })).catch(() => {}); return true; }
     let user; try { user = await client.getEntity(call.adminId); } catch { /* */ }
     const title = user ? [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || "Кто-то" : "Кто-то";
-    PC = { out: false, video: !!call.video, user, title, id: call.id, accessHash: call.accessHash, gAHash: Array.from(call.gAHash), state: "ringing", status: call.video ? "📹 входящий видеозвонок…" : "входящий звонок…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
+    PC = { log: [], t0: Date.now(), out: false, video: !!call.video, user, title, id: call.id, accessHash: call.accessHash, gAHash: Array.from(call.gAHash), state: "ringing", status: call.video ? "📹 входящий видеозвонок…" : "входящий звонок…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
     client.invoke(new A.phone.ReceivedCall({ peer: inputCall() })).catch(() => {});
     notifyOS("📞 Звонок", title + " звонит тебе в VortexGram");
     ring(true); phoneBar();
@@ -1107,7 +1133,9 @@ async function onPhoneUpdate(u) {
   if (!PC || String(call.id) !== String(PC.id)) return true;
   if (cls === "PhoneCallDiscarded") {
     const why = call.reason?.className;
-    const msg = why === "PhoneCallDiscardReasonBusy" ? "Занято" : why === "PhoneCallDiscardReasonMissed" ? (PC.out ? "Не ответил" : "Пропущенный звонок") : "Звонок завершён";
+    const msg = why === "PhoneCallDiscardReasonBusy" ? "Занято" : why === "PhoneCallDiscardReasonMissed" ? (PC.out ? "Не ответил" : "Пропущенный звонок")
+      : why === "PhoneCallDiscardReasonDisconnect" ? "Связь оборвалась (у собеседника или на сервере)" : "Собеседник завершил звонок";
+    callLog("сервер Telegram: звонок завершён, причина: " + (why || "нет") + (call.duration ? ", длительность " + call.duration + " с" : ""));
     await hangUp(true, true); tone(why === "PhoneCallDiscardReasonBusy" ? "busy" : "end"); toast("📞 " + msg + (call.duration ? " · " + fmtDur(call.duration) : ""), 4000);
     return true;
   }
@@ -1177,19 +1205,29 @@ function onPhoneMedia(u) {
   if (!PC) return;
   if (u["@type"] === "updatePhoneCallConnectionState") {
     if (u.connectionState === "connected" && !PC.connected) {
-      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); tone("ok"); setTimeout(watchLevel, 2500);
+      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); tone("ok"); setTimeout(watchLevel, 2500); keepAwake(true);
       setTimeout(() => { if (PC?.connected && !PC.muted) VC.toggleStreamP2p("audio", true).then(() => phoneBar()); }, 1500);
       PC.tick = setInterval(phoneBar, 1000);
     }
-    if (u.connectionState === "failed" || u.connectionState === "closed") return failCall("Связь оборвалась", u.connectionState);
+    callLog("соединение: " + u.connectionState);
+    if (u.connectionState === "connected") { clearTimeout(PC.lostT); PC.lostT = null; if (PC.reconnecting) { PC.reconnecting = false; toast("✅ Связь восстановлена"); } }
+    if (u.connectionState === "disconnected" || u.connectionState === "failed") {
+      // интернет мигнул — не бросаю трубку сразу, жду до 20 секунд
+      PC.reconnecting = true; PC.status = "связь пропала, восстанавливаю…";
+      if (!PC.lostT) PC.lostT = setTimeout(() => { if (PC?.reconnecting) failCall("Связь оборвалась", "нет связи больше 20 секунд — проверь интернет у обоих"); }, 20000);
+    }
+    if (u.connectionState === "closed") return failCall("Связь оборвалась", "соединение закрыто");
   }
-  if (u["@type"] === "updatePhoneCallMediaState") { PC.remoteMuted = u.isMuted; PC.remoteVideo = u.videoState === "active"; }
+  if (u["@type"] === "updatePhoneCallMediaState") {
+    const rv = u.videoState === "active"; if (rv !== PC.remoteVideo) callLog("видео собеседника: " + (rv ? "включено" : "выключено"));
+    PC.remoteMuted = u.isMuted; PC.remoteVideo = rv; if (u.isBatteryLow && !PC.batWarn) { PC.batWarn = true; toast("🔋 У собеседника садится батарея"); }
+  }
   phoneBar();
 }
 async function togglePhoneCam() {
   if (!PC?.connected) return toast("Подожди, ещё соединяю…");
   const on = !PC.cam;
-  try { await VC.toggleStreamP2p("video", on); PC.cam = on; if (on) toast("🎥 Камера включена · фон скрыт: " + (S.videoBg === "none" ? "нет" : "да")); }
+  try { await VC.toggleStreamP2p("video", on); PC.cam = on; callLog("моя камера: " + (on ? "включена" : "выключена")); if (on) toast("🎥 Камера включена · фон скрыт: " + (S.videoBg === "none" ? "нет" : "да")); }
   catch (e) { toast("Камера: " + (e.message || e)); }
   phoneBar();
 }
@@ -1197,9 +1235,11 @@ async function togglePhoneMic() {
   if (!PC?.connected) return;
   PC.muted = !PC.muted; await VC.toggleStreamP2p("audio", !PC.muted); phoneBar();
 }
-function failCall(text, e) { console.warn(text, e); hangUp().then(() => info("📞 " + text, e && e !== "protocol" ? String(e.message || e) : "")); }
+function failCall(text, e) { console.warn(text, e); callLog("ошибка: " + text + (e ? " — " + (e.message || e) : "")); hangUp().then(() => info("📞 " + text, e && e !== "protocol" ? String(e.message || e) : "")); }
 async function hangUp(quiet = false, remote = false) {
   if (!PC) return; const p = PC; PC = null;
+  p.log.push(`${fmtDur(Math.round((Date.now() - p.t0) / 1000))}  ${remote ? "завершил собеседник/сервер" : "звонок завершён на этом устройстве"}`); lastCallLog = p.log;
+  clearTimeout(p.lostT); keepAwake(false);
   tone(null); clearInterval(p.tick); clearInterval(lvlT);
   try { VC?.stopPhoneCall(); } catch { /* */ }
   try { VC?.destroyPhoneCallState(); } catch { /* */ }
@@ -1273,10 +1313,11 @@ function phoneBar() {
   const vids = PC.connected ? VC?.getStreams?.() : null;
   const rv = PC.remoteVideo && vids?.video, sv = PC.cam && vids?.ownVideo;
   b.className = (PC.connected ? "live" : incoming ? "ringing" : "calling") + (rv || sv ? " video" : "");
-  const setV = (el, st) => { if (el && el.srcObject !== (st || null)) { el.srcObject = st || null; el.style.display = st ? "" : "none"; if (st) el.play?.().catch(() => {}); } };
+  const setV = (el, st) => { if (!el) return; el.style.display = st ? "" : "none"; if (el.srcObject !== (st || null)) { el.srcObject = st || null; if (st) el.play?.().catch(() => {}); } };
   setV(b.querySelector(".pb-remote"), rv); setV(b.querySelector(".pb-self"), sv);
+  const selfEl = b.querySelector(".pb-self"); if (selfEl && !selfEl.onclick) selfEl.onclick = () => b.classList.toggle("swap");
   const cam = b.querySelector("#pbcam"); if (cam) { cam.disabled = !PC.connected; cam.textContent = PC.cam ? "🚫 Камера" : "🎥 Камера"; }
-  b.querySelector(".pb-st").textContent = PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
+  b.querySelector(".pb-st").textContent = PC.reconnecting ? "🟠 связь пропала, восстанавливаю…" : PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
   b.querySelector(".pb-emo").textContent = PC.emojis || "";
   b.querySelector(".pb-hint").style.display = PC.emojis ? "" : "none";
   const mic = b.querySelector("#pbmic");
@@ -1540,6 +1581,7 @@ function bindUI() {
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
     ["⚙ Настройки и размер текста", settingsDialog],
     ["🔔 Уведомления и звук", privacyDialog],
+    ["📋 Журнал последнего звонка", showCallLog],
     ["👥 Аккаунты и боты", settingsDialog],
     ["🔗 Ссылка для друга", inviteDialog],
     ["🔐 Заблокировать сейчас", lockNow],
