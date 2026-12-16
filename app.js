@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.5.0";
-import * as P from "./privacy.js?v=4.5.0";
+import * as V from "./voice.js?v=4.6.0";
+import * as P from "./privacy.js?v=4.6.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.5.0";
+const TG_URL = "./vendor/telegram.js?v=4.6.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -668,7 +668,7 @@ async function onNew(ev) {
   if (!m.out) {
     if (S.notifyNew && !S.hidden.includes(key) && !c.muted) {
       if (!document.hidden) playNotif();
-      if (document.hidden && !S.push) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
+      if ((document.hidden || (IS_DESKTOP && !document.hasFocus())) && !S.push) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
     }
     autoReply(c, m);
   }
@@ -718,9 +718,11 @@ async function onRaw(u) {
     }
   } catch (e) { console.warn(e); }
 }
+const IS_DESKTOP = /VortexGramDesktop/.test(navigator.userAgent);
 function notifyOS(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const opts = { body: body.slice(0, 120), icon: "icon-192.png", badge: "icon-192.png", silent: false };
+  if (IS_DESKTOP) { try { new Notification(title, opts); } catch { /* */ } return; } // программа для Fedora сама показывает уведомления
   // на iPhone/iPad уведомления показывает только service worker
   navigator.serviceWorker?.ready.then((r) => r.showNotification(title, opts)).catch(() => { try { new Notification(title, opts); } catch { /* */ } });
 }
@@ -759,6 +761,7 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 async function enablePush(fromTap = false) {
   if (isBot) return false;
+  if (IS_DESKTOP) { if (fromTap) info("🔔 Уведомления на ПК", "В программе для Fedora уведомления приходят сами, пока VortexGram работает — даже если закрыть окно крестиком (он остаётся значком в верхней панели).\n\nПолностью выйти: правый клик по значку → «Выйти полностью»."); return false; }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     if (fromTap) info("🔔 Уведомления", isIOS && !isStandalone() ? "На iPad уведомления работают, только если VortexGram открыт с экрана «Домой».\n\nОткрой сайт в Safari → «Поделиться» → «На экран Домой», запусти оттуда и включи снова." : "Этот браузер не умеет получать уведомления, когда сайт закрыт.");
     return false;
@@ -842,7 +845,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.5.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.6.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -864,7 +867,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.5.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.6.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -873,7 +876,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.5.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.6.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -975,7 +978,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.5.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.6.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
