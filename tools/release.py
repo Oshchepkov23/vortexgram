@@ -56,12 +56,28 @@ def snapshot(ver):
     return dst
 
 
+def shell_info():
+    """Программа для ПК (окно/трей): файлы в pc-app/vortexgram/, их SHA-256 — в versions.json."""
+    import hashlib
+    d = R / "pc-app" / "vortexgram"
+    if not d.is_dir():
+        return None
+    files = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(d.glob("*.py"))}
+    sv = re.search(r'__version__ = "([\d.]+)"', (d / "__init__.py").read_text(encoding="utf-8")).group(1)
+    return {"version": sv, "files": files}
+
+
 def release(channel, notes):
     ver = cur_version()
     v = load()
+    entry = {"version": ver, "date": datetime.date.today().isoformat(), "notes": notes}
     if channel == "desktop":
         print("копия для ПК:", snapshot(ver).relative_to(R))
-    v.setdefault("channels", {})[channel] = {"version": ver, "date": datetime.date.today().isoformat(), "notes": notes}
+        sh = shell_info()
+        if sh:
+            entry["shell"] = sh
+            print("программа для ПК:", sh["version"], list(sh["files"]))
+    v.setdefault("channels", {})[channel] = entry
     save(v)
     print(f"выпущено {ver} для {channel}")
 

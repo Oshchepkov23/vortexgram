@@ -150,6 +150,7 @@ textarea { resize: none; }
 body.desk #side { width: clamp(15em, 30%, 24em); min-width: 0; max-width: none; }
 body.desk .box { max-height: calc(100vh - 2em); }
 body.desk .menu div { padding: .45em .8em; }
+#dropzone { position: fixed; inset: .6em; z-index: 60; border: 3px dashed #60a5fa; border-radius: 18px; background: #0b1220cc; display: grid; place-items: center; font-size: 1.4em; pointer-events: none; }
 /* экран обновления */
 #updscr { position: fixed; inset: 0; z-index: 9999; background: radial-gradient(circle at 50% 35%, #16233a, #070b12 70%); display: grid; place-items: center; animation: ufade .3s; }
 #updscr .ubox { width: min(30em, 90vw); text-align: center; }
@@ -272,6 +273,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.4.0"></script>
+<script type="module" src="app.js?v=5.5.0"></script>
 </body>
 </html>

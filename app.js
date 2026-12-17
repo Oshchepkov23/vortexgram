@@ -1,13 +1,17 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.4.0";
-import * as P from "./privacy.js?v=5.4.0";
+import * as V from "./voice.js?v=5.5.0";
+import * as P from "./privacy.js?v=5.5.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.4.0";
+const TG_URL = "./vendor/telegram.js?v=5.5.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.4.0";
+const APP_VERSION = "5.5.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
+// связь с программой для ПК: «vgapp:команда» перехватывает сама программа (версии 2.12+)
+const PC_SHELL = (navigator.userAgent.match(/VortexGramDesktop\/(\d+)\.(\d+)/) || []).slice(1).map(Number);
+const pcShellAtLeast = (a, b) => PC_SHELL.length === 2 && (PC_SHELL[0] > a || (PC_SHELL[0] === a && PC_SHELL[1] >= b));
+function pcCmd(cmd) { if (!pcShellAtLeast(2, 12)) return false; try { window.open("vgapp:" + cmd, "_blank"); } catch {} return true; }
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -486,6 +490,8 @@ function renderChats() {
   if (renderQueued) return; renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
+    { let n = 0; for (const c of chats.values()) if (!S.hidden.includes(c.key)) n += c.unread || 0;
+      const t = n ? `(${n > 99 ? "99+" : n}) VortexGram` : "VortexGram"; if (document.title !== t) document.title = t; } // ПК: число на значке в трее
     const q = $("#search").value.trim().toLowerCase();
     const list = [...chats.values()].filter((c) => !S.hidden.includes(c.key) || q === "#скрытые")
       .filter((c) => !q || q === "#скрытые" || c.title.toLowerCase().includes(q))
@@ -493,6 +499,7 @@ function renderChats() {
     const box = $("#chats"); box.replaceChildren();
     for (const c of list) {
       const d = document.createElement("div"); d.className = "chat" + (current === c ? " active" : "");
+      d.dataset.key = c.key;
       d.innerHTML = `<div class="ava"></div><div class="mid"><div class="t">${c.pinned ? "📌 " : ""}${esc(c.title)}</div><div class="l">${c.lastOut ? "Вы: " : ""}${esc(c.last).slice(0, 80)}</div></div>
         <div class="r">${c.date ? fmtTime(c.date) : ""}${c.unread ? `<br><span class="badge">${c.unread}</span>` : ""}</div>`;
       avaEl(d.querySelector(".ava"), c.title, c.key, c.ava);
@@ -1000,7 +1007,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.4.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.5.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1022,7 +1029,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.4.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.5.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1031,7 +1038,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.4.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.5.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1133,7 +1140,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.4.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.5.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1700,6 +1707,7 @@ function privacyDialog() {
   });
   bioAvailable().then((okBio) => {
     const box = pin.querySelector("#biobox");
+    if (!okBio && CHANNEL === "desktop") { box.innerHTML = ""; return; } // на ПК биометрии нет физически — пункт не показываю
     if (!okBio) { box.innerHTML = `<div class="hint" style="margin-top:.5em">Face ID / Touch ID на этом устройстве недоступны${isIOS && !isStandalone() ? " (на iPad — открой VortexGram с экрана «Домой»)" : ""}.</div>`; return; }
     box.innerHTML = `<label class="ck" style="margin-top:.5em"><input type="checkbox" id="biochk" ${S.bioId ? "checked" : ""} ${vaultMeta() || S.pinHash ? "" : "disabled"}><span>🔓 Разблокировка через ${bioName()}<br><span class="hint">${vaultMeta() || S.pinHash ? "пароль тоже остаётся — можно ввести его вместо" : "сначала задай пароль"}</span></span></label>`;
     box.querySelector("#biochk").onchange = async (e) => {
@@ -1781,6 +1789,7 @@ function settingsDialog() {
     (CHANNEL === "desktop" ? `<div class="field"><b>🖥 Размер всего окна</b> <span class="hint" id="dzv"></span><div style="display:flex;gap:.5em;margin-top:.4em">
       <button id="dzm">➖ Мельче</button><button id="dz0">Средне</button><button id="dzp">➕ Крупнее</button></div></div>` : "");
   d.append(checks([["contrast", "◐ Высокий контраст (жёлтый на чёрном)", "Для плохого зрения"]]));
+  if (CHANNEL === "desktop") d.append(pcSettingsBlock());
   const ai = document.createElement("div"); ai.className = "field";
   ai.innerHTML = `<b>🤖 Ключ ИИ (Anthropic API)</b><div class="hint">Для пересказа, перевода и проверки на мошенников. Хранится только на этом устройстве.</div>
     <input id="aik" type="password" placeholder="${S.aiKey ? "ключ сохранён — впиши новый, чтобы заменить" : "sk-ant-…"}" autocomplete="off">`;
@@ -1861,7 +1870,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.4.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.5.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -1890,6 +1899,8 @@ document.addEventListener("visibilitychange", () => shieldOn(document.hidden));
 // на iPad/телефоне «потеря фокуса» = переключатель приложений; на компьютере — просто клик в другое окно, там не прячу
 if (matchMedia("(pointer: coarse)").matches) { window.addEventListener("blur", () => { if (!PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
 window.addEventListener("pagehide", () => shieldOn(true));
+// ПК: шторка, когда окно VortexGram не активно (переключился в другую программу) — по желанию
+if (CHANNEL === "desktop") { window.addEventListener("blur", () => { if (S.shieldDesk && !PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
 
 
 // ---------- код восстановления ----------
@@ -2159,6 +2170,7 @@ function bindUI() {
   ]);
   setInterval(() => { if (!document.hidden) loadChats().catch(() => {}); }, 120000);
   setTimeout(() => afterUpdate().finally(() => setTimeout(() => checkUpdates(false), 2000)), 1500);
+  if (CHANNEL === "desktop") pcExtras();
   setInterval(() => { if (!document.hidden) checkUpdates(false); }, 30 * 60 * 1000);
 }
 
@@ -2256,7 +2268,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.4.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.5.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2264,4 +2276,59 @@ async function afterUpdate() {
   ui.el.querySelector(".ustage").textContent = "🎉 Готово! Обновлено с " + from;
   ui.el.classList.add("udone"); await tick(1400); ui.el.remove();
   try { const V = await fetchVersions(); const notes = V.channels?.[CHANNEL]?.notes || []; if (notes.length) info("🎉 Что нового в " + APP_VERSION, notes.map((n) => "• " + n).join("\n")); } catch {}
+}
+
+
+// ================= ПК: то, что удобно на компьютере =================
+function pcExtras() {
+  // горячие клавиши
+  document.addEventListener("keydown", (e) => {
+    if (!$("#lock").classList.contains("hidden")) return;
+    const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (k === "k" || k === "f" || k === "л" || k === "а")) { e.preventDefault(); $("#search").focus(); $("#search").select(); return; }
+    if (ctrl && (k === "l" || k === "д")) { e.preventDefault(); lockNow(); return; }
+    if (ctrl && (k === "," || k === "б")) { e.preventDefault(); settingsDialog(); return; }
+    if (e.key === "Escape") {
+      const m = document.querySelectorAll(".modal"); if (m.length) return; // окно закрывается само
+      if (document.querySelector(".menu")) { document.querySelectorAll(".menu").forEach((x) => x.remove()); return; }
+      if (current) { e.preventDefault(); $("#back").click(); }
+      return;
+    }
+    if (e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const list = [...document.querySelectorAll("#chats > [data-key]")]; if (!list.length) return;
+      let i = list.findIndex((el) => el.dataset.key === current?.key);
+      i = e.key === "ArrowDown" ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1);
+      list[i]?.click();
+    }
+  });
+  // перетащить файлы в окно — отправить в открытый чат
+  let dz = null;
+  document.addEventListener("dragover", (e) => {
+    if (!current || !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    if (!dz) { dz = document.createElement("div"); dz.id = "dropzone"; dz.textContent = "📎 Отпусти — отправлю в «" + current.title + "»"; document.body.append(dz); }
+  });
+  document.addEventListener("dragleave", (e) => { if (dz && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) { dz.remove(); dz = null; } });
+  document.addEventListener("drop", (e) => {
+    if (dz) { dz.remove(); dz = null; }
+    const f = [...(e.dataTransfer?.files || [])]; if (!f.length || !current) return;
+    e.preventDefault(); sendFiles(f);
+  });
+  // вставить картинку из буфера (Ctrl+V) в поле сообщения
+  $("#input")?.addEventListener("paste", (e) => {
+    const f = [...(e.clipboardData?.files || [])]; if (!f.length || !current) return;
+    e.preventDefault(); sendFiles(f);
+  });
+}
+function pcSettingsBlock() {
+  const w = document.createElement("div"); w.className = "field";
+  const auto = S.pcAutostart !== false;
+  w.innerHTML = `<b>🖥 Компьютер</b>
+    <label class="ck" style="margin-top:.4em"><input type="checkbox" id="pcauto" ${auto ? "checked" : ""}><span>🚀 Запускать VortexGram вместе с Fedora (тихо, в трее)<br><span class="hint">уведомления и автоответы работают, даже если окно не открывал — вместо push-уведомлений телефона</span></span></label>
+    <label class="ck"><input type="checkbox" id="pcshield" ${S.shieldDesk ? "checked" : ""}><span>🛡 Шторка, когда переключаешься в другую программу<br><span class="hint">переписка размывается, пока окно VortexGram не активно</span></span></label>
+    <div class="hint" style="margin-top:.4em">⌨️ Клавиши: <b>Ctrl+K</b> — поиск · <b>Alt+↑/↓</b> — соседний чат · <b>Esc</b> — закрыть · <b>Ctrl+L</b> — заблокировать · <b>Ctrl+,</b> — настройки · <b>Ctrl+V</b> и перетаскивание — отправить файл</div>`;
+  w.querySelector("#pcauto").onchange = (e) => { S.pcAutostart = e.target.checked; save(); if (!pcCmd("autostart=" + (e.target.checked ? 1 : 0))) toast("Сработает после обновления программы"); else toast(e.target.checked ? "🚀 Будет запускаться с Fedora" : "Автозапуск выключен"); };
+  w.querySelector("#pcshield").onchange = (e) => { S.shieldDesk = e.target.checked; save(); };
+  return w;
 }
