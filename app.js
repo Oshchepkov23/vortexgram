@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.3.0";
-import * as P from "./privacy.js?v=5.3.0";
+import * as V from "./voice.js?v=5.4.0";
+import * as P from "./privacy.js?v=5.4.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.3.0";
+const TG_URL = "./vendor/telegram.js?v=5.4.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.3.0";
+const APP_VERSION = "5.4.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -30,11 +30,11 @@ if (!S.apiId && BUILTIN_API.id) { S.apiId = BUILTIN_API.id; S.apiHash = BUILTIN_
 var WIPED = false;
 const save = () => { if (WIPED) return; localStorage.setItem("vg", JSON.stringify(typeof plainCopy === "function" ? plainCopy() : S)); if (typeof VK !== "undefined" && VK) saveSecrets(); };
 // ПК: средний размер по умолчанию (программа для Fedora сама увеличивает страницу в 1,2 раза — компенсирую)
-const DESK_ZOOMS = [0.7, 0.78, 0.85, 0.95, 1.05, 1.15];
-if (CHANNEL === "desktop" && S.deskSizeV !== 1) { S.deskSizeV = 1; S.deskZoom = 0.85; S.fontSize = 18; try { localStorage.setItem("vg", JSON.stringify(S)); } catch {} }
+const DESK_SIZES = [13, 14, 15, 16, 17, 18, 20, 22];
+if (CHANNEL === "desktop" && S.deskSizeV !== 2) { S.deskSizeV = 2; S.fontSize = 16; try { localStorage.setItem("vg", JSON.stringify(S)); } catch {} }
+if (CHANNEL === "desktop") document.body.classList.add("desk");
 function applyLook() {
   document.documentElement.style.setProperty("--fs", S.fontSize + "px");
-  if (CHANNEL === "desktop") document.documentElement.style.zoom = String(S.deskZoom || 0.85);
   document.body.classList.toggle("contrast", !!S.contrast);
   $("#ghostbtn").style.opacity = S.ghost ? 1 : 0.35;
 }
@@ -1000,7 +1000,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.3.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.4.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1022,7 +1022,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.3.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.4.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1031,7 +1031,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.3.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.4.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1133,7 +1133,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.3.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.4.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1777,8 +1777,8 @@ async function deletedDialog() {
 }
 function settingsDialog() {
   const d = document.createElement("div");
-  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="14" max="34" value="${S.fontSize}"></div>` +
-    (CHANNEL === "desktop" ? `<div class="field"><b>🖥 Масштаб окна</b> <span class="hint" id="dzv"></span><div style="display:flex;gap:.5em;margin-top:.4em">
+  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="12" max="34" value="${S.fontSize}"></div>` +
+    (CHANNEL === "desktop" ? `<div class="field"><b>🖥 Размер всего окна</b> <span class="hint" id="dzv"></span><div style="display:flex;gap:.5em;margin-top:.4em">
       <button id="dzm">➖ Мельче</button><button id="dz0">Средне</button><button id="dzp">➕ Крупнее</button></div></div>` : "");
   d.append(checks([["contrast", "◐ Высокий контраст (жёлтый на чёрном)", "Для плохого зрения"]]));
   const ai = document.createElement("div"); ai.className = "field";
@@ -1800,8 +1800,8 @@ function settingsDialog() {
   add.onclick = () => { S.session = ""; save(); location.reload(); };
   accs.append(add); d.append(accs);
   if (CHANNEL === "desktop") {
-    const show = () => { d.querySelector("#dzv").textContent = Math.round((S.deskZoom || 0.85) * 100) + "%"; };
-    const step = (k) => { let i = DESK_ZOOMS.findIndex((z) => z >= (S.deskZoom || 0.85) - 0.001); if (i < 0) i = 2; i = k === 0 ? 2 : Math.max(0, Math.min(DESK_ZOOMS.length - 1, i + k)); S.deskZoom = DESK_ZOOMS[i]; save(); applyLook(); show(); };
+    const show = () => { d.querySelector("#dzv").textContent = S.fontSize === 16 ? "(средний)" : S.fontSize < 16 ? "(мельче)" : "(крупнее)"; d.querySelector("#fsv").textContent = S.fontSize; d.querySelector("#fs").value = S.fontSize; };
+    const step = (k) => { let i = DESK_SIZES.indexOf(S.fontSize); if (i < 0) i = 3; i = k === 0 ? 3 : Math.max(0, Math.min(DESK_SIZES.length - 1, i + k)); S.fontSize = DESK_SIZES[i]; save(); applyLook(); show(); };
     d.querySelector("#dzm").onclick = () => step(-1); d.querySelector("#dz0").onclick = () => step(0); d.querySelector("#dzp").onclick = () => step(1); show();
   }
   d.querySelector("#fs").oninput = (e) => { S.fontSize = Number(e.target.value); d.querySelector("#fsv").textContent = S.fontSize; save(); applyLook(); };
@@ -1861,7 +1861,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.3.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.4.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -1924,6 +1924,8 @@ function herePos(timeout = 6000) {
 }
 // где я сейчас: дом/работа/знакомое место или «чужое место»
 async function currentZone() {
+  // ПК: компьютер обычно стоит на одном месте — уровень доверия задаётся для самого компьютера
+  if (CHANNEL === "desktop" && S.deskZone && S.deskZone !== "geo") return { level: S.deskZone, name: S.deskZone === "public" ? "чужое место" : ZONE_LEVELS[S.deskZone]?.name || "" };
   if (!S.zones?.length) return { level: "home", name: "" }; // места не заданы — как раньше
   const p = await herePos(); if (!p) return { level: "public", name: "место не определено" };
   for (const z of S.zones) { const d = distM(p, z); if (d + Math.min(p.acc, 150) <= z.r) return { level: z.level, name: z.name }; }
@@ -1956,6 +1958,15 @@ async function zonesDialog() {
   };
   draw();
   if (S.zones?.length && !S.bioId) toast("Совет: включи Face ID / Touch ID — в чужих местах войти можно будет только им");
+  if (CHANNEL === "desktop") {
+    const pcz = document.createElement("div"); pcz.className = "field";
+    pcz.style.cssText = "background:var(--bg);border-radius:14px;padding:.7em .9em;margin-bottom:.8em";
+    pcz.innerHTML = `<b>🖥 Где стоит этот компьютер?</b><div class="hint">Компьютер обычно не переезжает, а в Fedora (особенно в виртуальной машине) геолокации часто нет — поэтому уровень доверия задаётся для самого компьютера.</div>
+      <select id="pczone" style="margin-top:.4em">${[["home", "🏠 Дома"], ["work", "💼 На работе / учёбе"], ["trusted", "🤝 В знакомом месте"], ["public", "🌍 В чужом месте (ноутбук с собой)"], ["geo", "📍 Определять по геолокации (ноутбук)"]]
+        .map(([k, n]) => `<option value="${k}" ${((S.deskZone || "home") === k) ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+    pcz.querySelector("#pczone").onchange = (e) => { S.deskZone = e.target.value; save(); toast("🖥 Сохранено"); };
+    d.prepend(pcz);
+  }
   return modal("📍 Места и доверие", d, [["Готово", true]]);
 }
 
@@ -2031,7 +2042,7 @@ function lockScreen() {
       r.append(mk("✓", "fn ok", () => typed && check(typed)));
       kb.append(r);
     };
-    let zone = S.zones?.length ? "wait" : "home"; // пока место не определено — только биометрия
+    let zone = (CHANNEL === "desktop" && S.deskZone && S.deskZone !== "geo") ? S.deskZone : S.zones?.length ? "wait" : "home"; // пока место не определено — только биометрия
     const applyMode = () => {
       const bioOnly = (zone === "public" || zone === "wait") && !!S.bioId;
       L.classList.toggle("bioonly", bioOnly);
@@ -2045,6 +2056,21 @@ function lockScreen() {
       if (!digits && sysMode) { txt.value = ""; setTimeout(() => txt.focus(), 150); } else if (!digits) { buildKb(); txt.blur(); }
     };
     sysBtn.onclick = () => { sysMode = !sysMode; typed = ""; pulse(); applyMode(); };
+    // ПК: пароль можно набирать обычной клавиатурой компьютера и в защитном режиме (на экране ничего не видно)
+    if (!L.dataset.kbd) { L.dataset.kbd = 1; document.addEventListener("keydown", (e) => {
+      if (L.classList.contains("hidden") || !L._keys || e.target === txt || document.querySelector(".modal")) return;
+      L._keys(e);
+    }, true); }
+    L._keys = (e) => {
+      if (L.classList.contains("bioonly") || L.classList.contains("spy")) return;
+      if (!digits && sysMode) return;
+      if (e.key === "Enter") { e.preventDefault(); if (typed) check(typed); return; }
+      if (e.key === "Backspace") { e.preventDefault(); typed = typed.slice(0, -1); pulse(); return; }
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (digits && !/\d/.test(e.key)) return;
+      e.preventDefault(); typed += e.key; pulse();
+      if (digits && S.pinLen && typed.length >= S.pinLen) check(typed); else if (digits && S.antiPeek) buildPad();
+    };
     if (digits) buildPad();
     applyMode();
     txt.onkeydown = null;
@@ -2132,7 +2158,7 @@ function bindUI() {
     ["❓ Помощь", helpDialog],
   ]);
   setInterval(() => { if (!document.hidden) loadChats().catch(() => {}); }, 120000);
-  setTimeout(() => checkUpdates(false), 4000);
+  setTimeout(() => afterUpdate().finally(() => setTimeout(() => checkUpdates(false), 2000)), 1500);
   setInterval(() => { if (!document.hidden) checkUpdates(false); }, 30 * 60 * 1000);
 }
 
@@ -2175,10 +2201,67 @@ async function checkUpdates(manual) {
   const go = await modal("⬆️ Доступно обновление", d, [["Позже", null], ["⬆️ Обновить", true]]);
   if (go) applyUpdate(ch.version);
 }
+// ---------- красивое обновление: полоска, этапы и человечек-грузчик ----------
+function updScreen(title) {
+  document.getElementById("updscr")?.remove();
+  const o = document.createElement("div"); o.id = "updscr";
+  o.innerHTML = `<div class="ubox">
+    <svg class="uman" viewBox="0 0 200 150" aria-hidden="true">
+      <ellipse cx="100" cy="140" rx="70" ry="6" fill="#0006"/>
+      <g class="ubody">
+        <rect x="62" y="56" width="76" height="62" rx="20" fill="#3b82f6"/>
+        <rect x="70" y="20" width="60" height="44" rx="18" fill="#60a5fa"/>
+        <rect x="80" y="34" width="40" height="16" rx="8" fill="#0b1220"/>
+        <circle class="ueye" cx="91" cy="42" r="4" fill="#7dd3fc"/><circle class="ueye" cx="109" cy="42" r="4" fill="#7dd3fc"/>
+        <line x1="100" y1="20" x2="100" y2="8" stroke="#93c5fd" stroke-width="4" stroke-linecap="round"/><circle class="ulamp" cx="100" cy="6" r="5" fill="#facc15"/>
+        <g class="uarm"><rect x="128" y="62" width="34" height="12" rx="6" fill="#60a5fa"/>
+          <g class="ubox2"><rect x="148" y="40" width="34" height="30" rx="5" fill="#f59e0b"/><path d="M148 52h34" stroke="#b45309" stroke-width="3"/><text x="165" y="66" font-size="11" text-anchor="middle" fill="#7c2d12" font-weight="700">v</text></g></g>
+        <rect class="ulegl" x="76" y="114" width="14" height="22" rx="6" fill="#1d4ed8"/><rect class="ulegr" x="110" y="114" width="14" height="22" rx="6" fill="#1d4ed8"/>
+      </g></svg>
+    <div class="utitle">${esc(title)}</div>
+    <div class="ustage">Готовлюсь…</div>
+    <div class="ubar"><i></i></div>
+    <div class="upct">0%</div>
+    <div class="unote">Не закрывай VortexGram — вход, чаты и пароль сохранятся.</div></div>`;
+  document.body.append(o);
+  const set = (p, stage) => { o.querySelector(".ubar i").style.width = p + "%"; o.querySelector(".upct").textContent = Math.round(p) + "%"; if (stage) o.querySelector(".ustage").textContent = stage; };
+  return { set, el: o };
+}
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+async function animateTo(ui, from, to, ms, stage) { const n = Math.max(1, Math.round(ms / 40)); for (let i = 1; i <= n; i++) { ui.set(from + (to - from) * i / n, i === 1 ? stage : null); await tick(40); } }
 async function applyUpdate(ver) {
-  toast("⬆️ Обновляю…", 8000);
+  const ui = updScreen(`⬆️ Обновление VortexGram ${ver}`);
+  const base = CHANNEL === "desktop" ? ROOT + "releases/" + encodeURIComponent(ver) + "/" : ROOT;
+  const files = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js"].map((f) => base + f + (f === "index.html" ? "" : "?v=" + ver));
+  await animateTo(ui, 0, 4, 600, "🔎 Проверяю обновление…");
+  // скачиваю по-настоящему, со счётом байтов
+  let got = 0; const total = 1.6e6;
+  for (const [i, u] of files.entries()) {
+    ui.set(4 + Math.min(70, got / total * 70), `📥 Скачиваю: файл ${i + 1} из ${files.length}`);
+    try {
+      const r = await fetch(u, { cache: "reload" }); const rd = r.body?.getReader();
+      if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; got += value.length; ui.set(4 + Math.min(70, got / total * 70)); }
+    } catch {}
+    await tick(150);
+  }
+  await animateTo(ui, Math.max(74, 4 + Math.min(70, got / total * 70)), 80, 700, "🧩 Проверяю файлы…");
   try { const reg = await navigator.serviceWorker?.getRegistration(ROOT); await reg?.update(); } catch {}
+  await animateTo(ui, 80, 92, 1400, "⚙️ Устанавливаю…");
   try { const keys = await caches.keys(); await Promise.all(keys.filter((k) => k !== "vg-badge").map((k) => caches.delete(k))); } catch {}
-  if (CHANNEL === "desktop") location.href = ROOT + "releases/" + encodeURIComponent(ver) + "/"; // программа запомнит новую версию
+  await animateTo(ui, 92, 100, 700, "🔄 Перезапускаю…");
+  S.updFrom = APP_VERSION; save();
+  await tick(300);
+  if (CHANNEL === "desktop") location.href = base; // программа запомнит новую версию
   else location.reload();
+}
+// первый запуск после обновления: «установка завершена» и что нового
+async function afterUpdate() {
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.4.0" : ""));
+  if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
+  S.updFrom = ""; S.seenVer = APP_VERSION; save();
+  const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
+  await animateTo(ui, 0, 100, 1600, "⚙️ Завершаю установку…");
+  ui.el.querySelector(".ustage").textContent = "🎉 Готово! Обновлено с " + from;
+  ui.el.classList.add("udone"); await tick(1400); ui.el.remove();
+  try { const V = await fetchVersions(); const notes = V.channels?.[CHANNEL]?.notes || []; if (notes.length) info("🎉 Что нового в " + APP_VERSION, notes.map((n) => "• " + n).join("\n")); } catch {}
 }
