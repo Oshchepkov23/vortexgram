@@ -163,6 +163,15 @@ textarea { resize: none; }
 #lock.peek #lockpad .kp { color: #3a3a46; background: #0d0d12; border-color: #15151c; }
 #lock.peek #lockpad .kp.ok { color: #3c4a5a; background: #0d1218; }
 #lock.peek #lockdots { color: #2c3440; } #lock.peek .logo { opacity: .35; }
+#lockkb { display: flex; flex-direction: column; gap: .45em; width: min(640px, 98vw); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#lockkb .kbrow { display: flex; gap: .35em; justify-content: center; }
+#lockkb .kp { flex: 1; max-width: 3.4em; height: 3.2em; border-radius: .7em; font-size: 1.15em; padding: 0; background: #ffffff14; border: 1px solid #ffffff22; color: var(--fg); -webkit-tap-highlight-color: transparent; transition: none; }
+#lockkb .kp.fn { max-width: 4.6em; font-size: .95em; } #lockkb .kp.wide { max-width: 14em; flex: 4; } #lockkb .kp.ok { background: color-mix(in srgb, var(--acc) 35%, transparent); }
+#lockkb .kp:active, #lockkb .kp:focus { background: #ffffff14; outline: none; transform: none; } #lockkb .kp.on { border-color: var(--acc); }
+#locksys { font-size: .9em; opacity: .75; }
+#lock.peek #lockkb .kp { color: #3a3a46; background: #0d0d12; border-color: #15151c; } #lock.peek #lockkb .kp.ok { color: #3c4a5a; background: #0d1218; }
+#lock.peek #pin { background: #0b0b10; color: #3a3a46; border-color: #18181f; caret-color: #3a3a46; }
+#lock.peek #lockbio { opacity: .55; } #lock.peek #locksys { color: #4a4a58; }
 #lock.shake { animation: lks .35s; } @keyframes lks { 20%,60% { transform: translateX(-10px); } 40%,80% { transform: translateX(10px); } }
 #lock, #login { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8em; padding: 1.5em; text-align: center; overflow-y: auto; }
 #login .card { width: min(620px, 100%); display: flex; flex-direction: column; gap: .7em; }
@@ -185,6 +194,8 @@ input[type=range] { padding: 0; }
   <input id="pin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Пароль" style="max-width:320px;text-align:center">
   <button class="main" id="unlock">Открыть</button>
   <div id="lockpad"></div>
+  <div id="lockkb" class="hidden"></div>
+  <button id="locksys" class="flat hidden"></button>
   <button id="lockbio" class="hidden"></button>
   <button id="peektog" class="flat" title="Ярче/тусклее">👁</button>
 </div>
@@ -221,6 +232,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=4.7.0"></script>
+<script type="module" src="app.js?v=4.8.0"></script>
 </body>
 </html>

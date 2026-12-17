@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.7.0";
-import * as P from "./privacy.js?v=4.7.0";
+import * as V from "./voice.js?v=4.8.0";
+import * as P from "./privacy.js?v=4.8.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.7.0";
+const TG_URL = "./vendor/telegram.js?v=4.8.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -845,7 +845,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.7.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.8.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -867,7 +867,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.7.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.8.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -876,7 +876,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.7.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.8.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -978,7 +978,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.7.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.8.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1673,7 +1673,7 @@ function lockScreen() {
     let typed = "";
     const pad = $("#lockpad"), txt = $("#pin"), st = $("#lockst"), dots = $("#lockdots");
     const digits = S.pinLen > 0; // старый пароль неизвестного вида — обычное поле
-    pad.classList.toggle("hidden", !digits); txt.classList.toggle("hidden", digits); $("#unlock").classList.toggle("hidden", digits);
+    pad.classList.toggle("hidden", !digits);
     const done = () => { L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
     const pulse = () => { // длину PIN не показываю — только «вспышка» на каждое нажатие
       dots.classList.remove("blink"); void dots.offsetWidth; dots.classList.add("blink");
@@ -1686,7 +1686,7 @@ function lockScreen() {
       L.classList.remove("shake"); void L.offsetWidth; L.classList.add("shake");
       if (pinFails >= 5) { pinBlockUntil = Date.now() + 30000 * (pinFails - 4); st.textContent = "Много ошибок — подожди 30 с"; }
       else st.textContent = "Неверно";
-      if (digits) buildPad();
+      if (digits) buildPad(); else if (!sysMode) buildKb();
     };
     const buildPad = () => {
       // кнопки каждый раз в новом порядке: по движению пальца не угадать цифры
@@ -1701,8 +1701,38 @@ function lockScreen() {
     };
     const mk = (label, cls, fn) => { const b = document.createElement("button"); b.className = "kp " + cls; b.textContent = label; b.type = "button";
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); fn(); }); return b; };
-    if (digits) buildPad(); else { txt.value = ""; setTimeout(() => txt.focus(), 150); }
-    $("#unlock").onclick = () => check(txt.value); txt.onkeydown = (e) => e.key === "Enter" && check(txt.value);
+    // пароль с буквами: своя защитная клавиатура (без всплывающих букв и подсветки) или системная — для автозаполнения из «Паролей»
+    const kb = $("#lockkb"), sysBtn = $("#locksys");
+    let lang = /[а-яё]/i.test(navigator.language) ? "ru" : "en", shift = false, sysMode = !S.antiPeek;
+    const ROWS = { en: ["qwertyuiop", "asdfghjkl", "zxcvbnm"], ru: ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"], num: ["1234567890", "-_.@#$%&*!", "?+=/:;,'\""] };
+    const buildKb = () => {
+      kb.innerHTML = "";
+      ROWS[lang].forEach((row, ri) => {
+        const r = document.createElement("div"); r.className = "kbrow";
+        if (ri === 2) r.append(mk(shift ? "⬆︎" : "⇧", "fn" + (shift ? " on" : ""), () => { shift = !shift; buildKb(); }));
+        for (const ch of row) { const c = shift ? ch.toUpperCase() : ch; r.append(mk(c, "", () => { typed += c; if (shift) { shift = false; buildKb(); } pulse(); navigator.vibrate?.(8); })); }
+        if (ri === 2) r.append(mk("⌫", "fn", () => { typed = typed.slice(0, -1); pulse(); }));
+        kb.append(r);
+      });
+      const r = document.createElement("div"); r.className = "kbrow";
+      r.append(mk(lang === "num" ? "abc" : "123", "fn", () => { lang = lang === "num" ? (/[а-яё]/i.test(navigator.language) ? "ru" : "en") : "num"; buildKb(); }));
+      r.append(mk(lang === "ru" ? "EN" : "RU", "fn", () => { lang = lang === "ru" ? "en" : "ru"; buildKb(); }));
+      r.append(mk("пробел", "fn wide", () => { typed += " "; pulse(); }));
+      r.append(mk("✓", "fn ok", () => typed && check(typed)));
+      kb.append(r);
+    };
+    const applyMode = () => {
+      kb.classList.toggle("hidden", digits || sysMode); txt.classList.toggle("hidden", digits || !sysMode); $("#unlock").classList.toggle("hidden", digits || !sysMode);
+      sysBtn.classList.toggle("hidden", digits || !S.antiPeek);
+      sysBtn.textContent = sysMode ? "🛡 Защитная клавиатура" : "⌨️ Обычная клавиатура / 🔑 автозаполнение";
+      if (!digits && sysMode) { txt.value = ""; setTimeout(() => txt.focus(), 150); } else if (!digits) { buildKb(); txt.blur(); }
+    };
+    sysBtn.onclick = () => { sysMode = !sysMode; typed = ""; pulse(); applyMode(); };
+    if (digits) buildPad();
+    applyMode();
+    txt.onkeydown = null;
+    if (!txt.dataset.bound) { txt.dataset.bound = 1; txt.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#unlock").click(); } }); }
+    $("#unlock").onclick = () => check(txt.value);
     $("#peektog").onclick = () => L.classList.toggle("peek");
     const bio = $("#lockbio");
     bio.classList.toggle("hidden", !S.bioId);
