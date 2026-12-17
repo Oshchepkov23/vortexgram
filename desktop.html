@@ -5,6 +5,6 @@
 <script>
 // первый запуск программы на ПК: открываю последнюю версию, выпущенную для ПК
 fetch("versions.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json())
-  .then((v) => { const ver = v.channels && v.channels.desktop && v.channels.desktop.version; location.replace(ver ? "releases/" + encodeURIComponent(ver) + "/" : "./"); })
-  .catch(() => location.replace("./"));
+  .then((v) => { const ver = v.channels && v.channels.desktop && v.channels.desktop.version; location.replace((ver ? "releases/" + encodeURIComponent(ver) + "/" : "./") + location.hash); })
+  .catch(() => location.replace("./" + location.hash));
 </script></body></html>
