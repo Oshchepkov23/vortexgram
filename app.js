@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.2.0";
-import * as P from "./privacy.js?v=5.2.0";
+import * as V from "./voice.js?v=5.3.0";
+import * as P from "./privacy.js?v=5.3.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.2.0";
+const TG_URL = "./vendor/telegram.js?v=5.3.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.2.0";
+const APP_VERSION = "5.3.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -29,8 +29,12 @@ const S = Object.assign({}, DEF, { accounts: [], curAcc: "" }, JSON.parse(localS
 if (!S.apiId && BUILTIN_API.id) { S.apiId = BUILTIN_API.id; S.apiHash = BUILTIN_API.hash; }
 var WIPED = false;
 const save = () => { if (WIPED) return; localStorage.setItem("vg", JSON.stringify(typeof plainCopy === "function" ? plainCopy() : S)); if (typeof VK !== "undefined" && VK) saveSecrets(); };
+// ПК: средний размер по умолчанию (программа для Fedora сама увеличивает страницу в 1,2 раза — компенсирую)
+const DESK_ZOOMS = [0.7, 0.78, 0.85, 0.95, 1.05, 1.15];
+if (CHANNEL === "desktop" && S.deskSizeV !== 1) { S.deskSizeV = 1; S.deskZoom = 0.85; S.fontSize = 18; try { localStorage.setItem("vg", JSON.stringify(S)); } catch {} }
 function applyLook() {
   document.documentElement.style.setProperty("--fs", S.fontSize + "px");
+  if (CHANNEL === "desktop") document.documentElement.style.zoom = String(S.deskZoom || 0.85);
   document.body.classList.toggle("contrast", !!S.contrast);
   $("#ghostbtn").style.opacity = S.ghost ? 1 : 0.35;
 }
@@ -996,7 +1000,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.3.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1018,7 +1022,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.2.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.3.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1027,7 +1031,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.2.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.3.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1129,7 +1133,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.3.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1773,7 +1777,9 @@ async function deletedDialog() {
 }
 function settingsDialog() {
   const d = document.createElement("div");
-  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="14" max="34" value="${S.fontSize}"></div>`;
+  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="14" max="34" value="${S.fontSize}"></div>` +
+    (CHANNEL === "desktop" ? `<div class="field"><b>🖥 Масштаб окна</b> <span class="hint" id="dzv"></span><div style="display:flex;gap:.5em;margin-top:.4em">
+      <button id="dzm">➖ Мельче</button><button id="dz0">Средне</button><button id="dzp">➕ Крупнее</button></div></div>` : "");
   d.append(checks([["contrast", "◐ Высокий контраст (жёлтый на чёрном)", "Для плохого зрения"]]));
   const ai = document.createElement("div"); ai.className = "field";
   ai.innerHTML = `<b>🤖 Ключ ИИ (Anthropic API)</b><div class="hint">Для пересказа, перевода и проверки на мошенников. Хранится только на этом устройстве.</div>
@@ -1793,6 +1799,11 @@ function settingsDialog() {
   const add = document.createElement("button"); add.style.marginTop = ".5em"; add.textContent = "➕ Добавить аккаунт или 🤖 бота";
   add.onclick = () => { S.session = ""; save(); location.reload(); };
   accs.append(add); d.append(accs);
+  if (CHANNEL === "desktop") {
+    const show = () => { d.querySelector("#dzv").textContent = Math.round((S.deskZoom || 0.85) * 100) + "%"; };
+    const step = (k) => { let i = DESK_ZOOMS.findIndex((z) => z >= (S.deskZoom || 0.85) - 0.001); if (i < 0) i = 2; i = k === 0 ? 2 : Math.max(0, Math.min(DESK_ZOOMS.length - 1, i + k)); S.deskZoom = DESK_ZOOMS[i]; save(); applyLook(); show(); };
+    d.querySelector("#dzm").onclick = () => step(-1); d.querySelector("#dz0").onclick = () => step(0); d.querySelector("#dzp").onclick = () => step(1); show();
+  }
   d.querySelector("#fs").oninput = (e) => { S.fontSize = Number(e.target.value); d.querySelector("#fsv").textContent = S.fontSize; save(); applyLook(); };
   d.querySelector("#logout").onclick = async () => { if (await modal("Выйти?", "VortexGram выйдет из этого аккаунта на этом устройстве.", [["Нет", false], ["Выйти", true]])) { try { await client.invoke(new TG.Api.auth.LogOut()); } catch { /* */ } await dbClear(); S.accounts = S.accounts.filter((a) => a.id !== S.curAcc); const nx = S.accounts[0]; S.session = nx ? nx.session : ""; S.curAcc = nx ? nx.id : ""; save(); location.reload(); } };
   return modal("⚙ Настройки", d, [["Готово", true]]).then(() => { const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; save(); toast("Ключ ИИ сохранён"); } });
@@ -1850,7 +1861,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.2.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.3.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
