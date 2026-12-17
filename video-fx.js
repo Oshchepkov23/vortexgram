@@ -37,6 +37,32 @@ export const MASKS = {
 };
 
 let mpPromise = null, facePromise = null;
+
+// ---------- ночной режим для ИИ: в темноте вытягиваю яркость кадра, который смотрит нейросеть ----------
+// авто-уровни по гистограмме (отсекаю 1% самых тёмных и 0.5% самых ярких) + гамма, чтобы средняя яркость стала ~45%.
+// Меняется только картинка для ИИ — в звонок уходит обычное видео.
+export function lowLight(ctx, w, h, force = false) {
+  const img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256);
+  let n = 0, mean = 0;
+  for (let i = 0; i < d.length; i += 16) { const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; hist[y]++; mean += y; n++; }
+  mean /= n;
+  if (mean >= 85 && !force) return { mean, boosted: false };
+  let acc = 0, lo = 0, hi = 255;
+  for (let k = 0; k < 256; k++) { acc += hist[k]; if (acc > n * 0.01) { lo = k; break; } }
+  acc = 0; for (let k = 255; k >= 0; k--) { acc += hist[k]; if (acc > n * 0.005) { hi = k; break; } }
+  if (hi - lo < 12) hi = Math.min(255, lo + 12);
+  const m = Math.min(0.9, Math.max(0.02, (mean - lo) / (hi - lo)));
+  const g = Math.max(0.28, Math.min(1, Math.log(0.45) / Math.log(m)));
+  const L = new Uint8ClampedArray(256);
+  for (let k = 0; k < 256; k++) { let x = (k - lo) / (hi - lo); x = x < 0 ? 0 : x > 1 ? 1 : x; L[k] = 255 * Math.pow(x, g); }
+  for (let i = 0; i < d.length; i += 4) { d[i] = L[d[i]]; d[i + 1] = L[d[i + 1]]; d[i + 2] = L[d[i + 2]]; }
+  ctx.putImageData(img, 0, 0);
+  if (mean < 35) { // очень темно — шум сильный: лёгкое размытие (уменьшил-увеличил), нейросети так легче
+    const t = lowLight.t || (lowLight.t = document.createElement("canvas")); t.width = w >> 1; t.height = h >> 1;
+    t.getContext("2d").drawImage(ctx.canvas, 0, 0, t.width, t.height); ctx.drawImage(t, 0, 0, w, h);
+  }
+  return { mean, boosted: true, gamma: g };
+}
 export async function loadFace() {
   if (!facePromise) facePromise = (async () => {
     const mp = await import("./vendor/mp/vision_bundle.mjs");
@@ -116,6 +142,7 @@ export class VideoFX {
     this.fc = (this.fc || 0) + 1;
     if (this.slow && this.fc % 2 && performance.now() - this.personSeen < 700) return true;
     s.drawImage(this.video, 0, 0, small.width, small.height);
+    if (!(this.fc % 15) || this.dark) this.dark = lowLight(s, small.width, small.height).boosted; // ночью ИИ видит «осветлённый» кадр
     const t1 = performance.now();
     let ts = performance.now(); if (ts <= this.lastTs) ts = this.lastTs + 1; this.lastTs = ts;
     let ok = false;

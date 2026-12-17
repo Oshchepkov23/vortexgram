@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.0.1";
-import * as P from "./privacy.js?v=5.0.1";
+import * as V from "./voice.js?v=5.1.0";
+import * as P from "./privacy.js?v=5.1.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.0.1";
+const TG_URL = "./vendor/telegram.js?v=5.1.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -991,7 +991,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.0.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.1.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1013,7 +1013,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.0.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.1.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1022,7 +1022,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.0.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.1.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1124,7 +1124,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.0.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.1.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1664,6 +1664,7 @@ function privacyDialog() {
     <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="antipeek" ${S.antiPeek ? "checked" : ""}><span>🙈 Защита от подсматривания<br><span class="hint">кнопки каждый раз перемешаны, не подсвечиваются, длина PIN не видна, тусклые цифры — со стороны не разобрать</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spydet" ${S.spyDetect ? "checked" : ""}><span>👀 Детектор подглядывающих<br><span class="hint">пока вводишь пароль, фронтальная камера смотрит, нет ли за тобой второго лица. Если есть — кнопки мгновенно гаснут. Всё на устройстве, видео никуда не уходит</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spylightchk" ${S.spyLight !== false ? "checked" : ""}><span>🌙 Ночной режим детектора — подсветка экраном<br><span class="hint">в темноте кадр для ИИ осветляется сам; если совсем темно — края экрана мягко светят, чтобы камера видела лица</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="shieldchk" ${S.shield ? "checked" : ""}><span>🛡 Шторка для переписки<br><span class="hint">когда сворачиваешь приложение или переключаешься — чаты размыты, в списке приложений их не прочитать</span></span></label>
     <div id="biobox"></div>
     <div style="margin-top:.6em">🧨 Стереть всё после неверных попыток: <select id="wipesel" style="width:auto">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === (S.wipeAfter ?? 10) ? "selected" : ""}>${n ? n + " попыток" : "никогда"}</option>`).join("")}</select></div>
@@ -1678,6 +1679,7 @@ function privacyDialog() {
     if (!VK) return; const m = vaultMeta(); const code = newRecoveryCode(); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK));
     m.saltRc = b64u(rnd(16)); m.wrapRc = await aesEnc(await kdf(normCode(code), m.saltRc, m.iters), raw); raw.fill(0); vaultSet(m); showRecoveryCode(code);
   });
+  pin.querySelector("#spylightchk").onchange = (e) => { S.spyLight = e.target.checked; save(); };
   pin.querySelector("#spydet").onchange = async (e) => {
     S.spyDetect = e.target.checked; save();
     if (S.spyDetect) { try { (await realGUMorNative({ video: { facingMode: "user" } })).getTracks().forEach((t) => t.stop()); toast("👀 Детектор включён"); } catch { S.spyDetect = false; e.target.checked = false; save(); toast("Нужно разрешить камеру"); } }
@@ -1838,22 +1840,32 @@ async function spyStart(L) {
   spyStop();
   const me2 = spy = { on: true };
   try {
-    const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
+    const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
     if (!me2.on) return st.getTracks().forEach((t) => t.stop());
+    // просим камеру саму подстраивать выдержку под темноту (если умеет)
+    try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.0.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.1.0"));
     const fd = await M.loadFace();
-    me2.st = st; let lastTs = 0, seen = 0;
+    const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
+    me2.st = st; let lastTs = 0, seen = 0, hits = 0;
     me2.t = setInterval(() => {
       if (v.readyState < 2) return;
+      cv.height = Math.round(320 * (v.videoHeight || 240) / (v.videoWidth || 320));
+      cx.drawImage(v, 0, 0, cv.width, cv.height);
+      const ll = M.lowLight(cx, cv.width, cv.height); // ночной режим: кадр для ИИ осветляется
+      const dark = ll.mean < 85;
+      L.classList.toggle("spynight", dark);
+      L.classList.toggle("spylight", ll.mean < 40 && S.spyLight !== false); // совсем темно — экран светит краями, как вспышка
       let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
-      let n = 0; try { n = (fd.detectForVideo(v, ts).detections || []).filter((d) => (d.categories?.[0]?.score ?? 1) > 0.5).length; } catch { return; }
-      seen = n > 1 ? 4 : Math.max(0, seen - 1); // после того как чужое лицо ушло, ещё секунду прячу
+      let n = 0; try { n = (fd.detectForVideo(cv, ts).detections || []).filter((d) => (d.categories?.[0]?.score ?? 1) > (dark ? 0.38 : 0.5)).length; } catch { return; }
+      hits = n > 1 ? hits + 1 : 0;
+      if (hits >= (dark ? 2 : 1)) seen = 4; else seen = Math.max(0, seen - 1); // в темноте нужно 2 кадра подряд — шум не даст ложных срабатываний
       L.classList.toggle("spy", seen > 0);
     }, 300);
   } catch (e) { console.warn("spy", e); }
 }
-function spyStop() { if (!spy) return; spy.on = false; clearInterval(spy.t); spy.st?.getTracks().forEach((t) => t.stop()); $("#lock")?.classList.remove("spy"); spy = null; }
+function spyStop() { if (!spy) return; spy.on = false; clearInterval(spy.t); spy.st?.getTracks().forEach((t) => t.stop()); $("#lock")?.classList.remove("spy", "spynight", "spylight"); spy = null; }
 const realGUMorNative = (c) => (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))(c);
 
 // ---------- шторка: в переключателе приложений и при уходе с экрана переписка размыта ----------
