@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.6.0";
-import * as P from "./privacy.js?v=4.6.0";
+import * as V from "./voice.js?v=4.7.0";
+import * as P from "./privacy.js?v=4.7.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.6.0";
+const TG_URL = "./vendor/telegram.js?v=4.7.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
   ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none", videoMask: "none",
-  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0,
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
@@ -845,7 +845,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.6.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.7.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -867,7 +867,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.6.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.7.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -876,7 +876,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.6.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.7.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -978,7 +978,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.6.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.7.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1514,14 +1514,28 @@ function privacyDialog() {
   nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
   nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
   const pin = document.createElement("div"); pin.className = "field";
-  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" inputmode="numeric" placeholder="${S.pinHash ? "PIN установлен — впиши новый или оставь пустым" : "Новый PIN (пусто — без замка)"}" style="margin:.4em 0">
+  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
     <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="antipeek" ${S.antiPeek ? "checked" : ""}><span>🙈 Защита от подсматривания<br><span class="hint">кнопки каждый раз перемешаны, не подсвечиваются, длина PIN не видна, тусклые цифры — со стороны не разобрать</span></span></label>
+    <div id="biobox"></div>
     ${S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать PIN</button>' : ""}`;
   d.append(pin);
-  pin.querySelector("#pinoff")?.addEventListener("click", () => { S.pinHash = ""; save(); toast("PIN убран"); });
+  pin.querySelector("#antipeek").onchange = (e) => { S.antiPeek = e.target.checked; save(); };
+  pin.querySelector("#pinoff")?.addEventListener("click", () => { S.pinHash = ""; S.bioId = ""; save(); toast("PIN и биометрия убраны"); });
+  bioAvailable().then((okBio) => {
+    const box = pin.querySelector("#biobox");
+    if (!okBio) { box.innerHTML = `<div class="hint" style="margin-top:.5em">Face ID / Touch ID на этом устройстве недоступны${isIOS && !isStandalone() ? " (на iPad — открой VortexGram с экрана «Домой»)" : ""}.</div>`; return; }
+    box.innerHTML = `<label class="ck" style="margin-top:.5em"><input type="checkbox" id="biochk" ${S.bioId ? "checked" : ""} ${S.pinHash ? "" : "disabled"}><span>🔓 Разблокировка через ${bioName()}<br><span class="hint">${S.pinHash ? "PIN тоже остаётся — можно ввести его вместо" : "сначала задай PIN"}</span></span></label>`;
+    box.querySelector("#biochk").onchange = async (e) => {
+      if (e.target.checked) {
+        try { await bioEnroll(); toast("🔓 Вход через " + bioName() + " включён"); }
+        catch (err) { e.target.checked = false; toast(err?.name === "NotAllowedError" ? "Отменено" : "Не получилось: " + (err.message || err)); }
+      } else { S.bioId = ""; save(); toast("Биометрия выключена — только PIN"); }
+    };
+  });
   return modal("Приватность и защита", d, [["Готово", true]]).then(async () => {
     const v = d.querySelector("#pinnew").value.trim(); S.autolockMin = Math.max(0, parseInt(d.querySelector("#al").value) || 0);
-    if (v) { S.pinSalt = crypto.randomUUID(); S.pinHash = await pinHash(v, S.pinSalt); toast("🔒 PIN установлен"); }
+    if (v) { S.pinSalt = crypto.randomUUID(); S.pinHash = await pinHash(v, S.pinSalt); S.pinLen = /^\d+$/.test(v) ? v.length : 0; S.pinDigits = /^\d+$/.test(v); toast("🔒 Пароль установлен"); }
     save();
     if (S.notifyNew && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
   });
@@ -1625,12 +1639,80 @@ async function pinHash(pin, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 200000, hash: "SHA-256" }, k, 256);
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+// ---------- биометрия (Face ID / Touch ID / отпечаток / Windows Hello) через WebAuthn ----------
+const bioName = () => /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "Face ID / Touch ID" : /Android/.test(navigator.userAgent) ? "отпечаток / лицо" : /Windows/.test(navigator.userAgent) ? "Windows Hello" : "биометрию";
+async function bioAvailable() {
+  try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; }
+}
+async function bioEnroll() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "VortexGram" },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "VortexGram — замок", displayName: "VortexGram" },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+    timeout: 60000, attestation: "none" } });
+  S.bioId = b64u(cred.rawId); save();
+}
+async function bioCheck() {
+  if (!S.bioId) return false;
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: "required", timeout: 60000,
+    allowCredentials: [{ type: "public-key", id: unb64u(S.bioId), transports: ["internal", "hybrid"] }] } });
+  // устройство подтвердило именно владельца (флаг UV в ответе)
+  const ad = new Uint8Array(a?.response?.authenticatorData || []);
+  return !!a && b64u(a.rawId) === S.bioId && ad.length > 32 && (ad[32] & 0x04) !== 0;
+}
+
+// ---------- экран блокировки с защитой от подсматривания ----------
+let lockBusy = null, pinFails = 0, pinBlockUntil = 0;
 function lockScreen() {
-  return new Promise((ok) => {
-    const L = $("#lock"); L.classList.remove("hidden"); $("#pin").value = ""; setTimeout(() => $("#pin").focus(), 100);
-    const tryIt = async () => { if ((await pinHash($("#pin").value, S.pinSalt)) === S.pinHash) { L.classList.add("hidden"); ok(); } else { toast("Неверный PIN"); $("#pin").value = ""; } };
-    $("#unlock").onclick = tryIt; $("#pin").onkeydown = (e) => e.key === "Enter" && tryIt();
+  if (lockBusy) return lockBusy;
+  lockBusy = new Promise((ok) => {
+    const L = $("#lock"); L.classList.remove("hidden");
+    L.classList.toggle("peek", !!S.antiPeek);
+    let typed = "";
+    const pad = $("#lockpad"), txt = $("#pin"), st = $("#lockst"), dots = $("#lockdots");
+    const digits = S.pinLen > 0; // старый пароль неизвестного вида — обычное поле
+    pad.classList.toggle("hidden", !digits); txt.classList.toggle("hidden", digits); $("#unlock").classList.toggle("hidden", digits);
+    const done = () => { L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
+    const pulse = () => { // длину PIN не показываю — только «вспышка» на каждое нажатие
+      dots.classList.remove("blink"); void dots.offsetWidth; dots.classList.add("blink");
+      dots.textContent = typed ? "•".repeat(3 + Math.floor(Math.random() * 4)) : "";
+    };
+    const check = async (v) => {
+      if (Date.now() < pinBlockUntil) { st.textContent = `Подожди ${Math.ceil((pinBlockUntil - Date.now()) / 1000)} с`; return; }
+      if ((await pinHash(v, S.pinSalt)) === S.pinHash) { pinFails = 0; st.textContent = ""; return done(); }
+      pinFails++; typed = ""; txt.value = ""; pulse(); navigator.vibrate?.([60, 40, 60]);
+      L.classList.remove("shake"); void L.offsetWidth; L.classList.add("shake");
+      if (pinFails >= 5) { pinBlockUntil = Date.now() + 30000 * (pinFails - 4); st.textContent = "Много ошибок — подожди 30 с"; }
+      else st.textContent = "Неверно";
+      if (digits) buildPad();
+    };
+    const buildPad = () => {
+      // кнопки каждый раз в новом порядке: по движению пальца не угадать цифры
+      const nums = [..."0123456789"]; if (S.antiPeek) for (let i = nums.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [nums[i], nums[j]] = [nums[j], nums[i]]; }
+      const order = S.antiPeek ? nums : [..."123456789", "0"];
+      pad.innerHTML = "";
+      order.forEach((n, i) => {
+        if (i === 9) pad.append(mk("⌫", "fn", () => { typed = typed.slice(0, -1); pulse(); }));
+        pad.append(mk(n, "", () => { typed += n; pulse(); navigator.vibrate?.(8); if (S.pinLen && typed.length >= S.pinLen) check(typed); }));
+      });
+      pad.append(mk("✓", "fn ok", () => typed && check(typed)));
+    };
+    const mk = (label, cls, fn) => { const b = document.createElement("button"); b.className = "kp " + cls; b.textContent = label; b.type = "button";
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); fn(); }); return b; };
+    if (digits) buildPad(); else { txt.value = ""; setTimeout(() => txt.focus(), 150); }
+    $("#unlock").onclick = () => check(txt.value); txt.onkeydown = (e) => e.key === "Enter" && check(txt.value);
+    $("#peektog").onclick = () => L.classList.toggle("peek");
+    const bio = $("#lockbio");
+    bio.classList.toggle("hidden", !S.bioId);
+    bio.textContent = "🔓 Войти через " + bioName();
+    bio.onclick = async () => { try { if (await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
+    // на компьютерах и Android биометрию можно предложить сразу; на iPhone/iPad Apple требует нажатие кнопки
+    if (S.bioId && !isIOS) setTimeout(() => bio.click(), 300);
+    pulse(); st.textContent = "";
   });
+  return lockBusy;
 }
 function lockNow() { if (!S.pinHash) return toast("Сначала задай PIN: ☰ → Приватность"); lockScreen(); }
 let hiddenAt = 0;

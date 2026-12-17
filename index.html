@@ -148,6 +148,22 @@ textarea { resize: none; }
 .menu { position: fixed; z-index: 45; background: var(--side); border: 1px solid var(--border); border-radius: 14px; padding: .3em; min-width: 14em; max-width: 92vw; box-shadow: 0 8px 30px #0008; }
 .menu div { padding: .6em .9em; border-radius: 10px; cursor: pointer; } .menu div:hover { background: var(--sel); }
 .list div.it { padding: .5em .6em; border-radius: 10px; cursor: pointer; } .list div.it.sel { background: var(--sel); }
+#lockdots { height: 1.6em; font-size: 1.6em; letter-spacing: .3em; color: var(--acc); }
+#lockdots.blink { animation: lkb .25s ease-out; } @keyframes lkb { from { opacity: .2; transform: scale(.8); } to { opacity: 1; transform: none; } }
+#lockst { min-height: 1.3em; color: #ff7a7a; }
+#lockpad { display: grid; grid-template-columns: repeat(3, 4.8rem); gap: .7em; justify-content: center; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#lockpad .kp { width: 4.8rem; height: 4.8rem; aspect-ratio: 1; border-radius: 50%; font-size: 1.35em; padding: 0; background: #ffffff14; border: 1px solid #ffffff22; color: var(--fg);
+  -webkit-tap-highlight-color: transparent; transition: none; }
+#lockpad .kp:active, #lockpad .kp:focus { background: #ffffff14; transform: none; outline: none; }
+#lockpad .kp.fn { font-size: 1.2em; } #lockpad .kp.ok { background: color-mix(in srgb, var(--acc) 35%, transparent); }
+#lockbio { margin-top: .4em; padding: .8em 1.4em; border-radius: 99px; background: var(--acc); color: #fff; border: none; font-size: 1.05em; }
+#peektog { font-size: 1.3em; opacity: .5; margin-top: .2em; }
+/* защита от подсматривания: тусклые цифры видно только вблизи и прямо, подсветки нажатий нет */
+#lock.peek { background: #050507; }
+#lock.peek #lockpad .kp { color: #3a3a46; background: #0d0d12; border-color: #15151c; }
+#lock.peek #lockpad .kp.ok { color: #3c4a5a; background: #0d1218; }
+#lock.peek #lockdots { color: #2c3440; } #lock.peek .logo { opacity: .35; }
+#lock.shake { animation: lks .35s; } @keyframes lks { 20%,60% { transform: translateX(-10px); } 40%,80% { transform: translateX(10px); } }
 #lock, #login { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8em; padding: 1.5em; text-align: center; overflow-y: auto; }
 #login .card { width: min(620px, 100%); display: flex; flex-direction: column; gap: .7em; }
 #qr { background: #fff; padding: 14px; border-radius: 16px; width: min(80vw, 380px); height: min(80vw, 380px); margin: 0 auto; }
@@ -164,8 +180,13 @@ input[type=range] { padding: 0; }
 <div id="login" class="hidden"></div>
 <div id="lock" class="hidden">
   <div class="logo">🔒 VortexGram</div>
-  <input id="pin" type="password" inputmode="numeric" placeholder="PIN-код" style="max-width:320px;text-align:center">
+  <div id="lockdots" aria-live="off"></div>
+  <div id="lockst"></div>
+  <input id="pin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Пароль" style="max-width:320px;text-align:center">
   <button class="main" id="unlock">Открыть</button>
+  <div id="lockpad"></div>
+  <button id="lockbio" class="hidden"></button>
+  <button id="peektog" class="flat" title="Ярче/тусклее">👁</button>
 </div>
 <div id="app" class="hidden">
   <aside id="side">
@@ -200,6 +221,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=4.6.0"></script>
+<script type="module" src="app.js?v=4.7.0"></script>
 </body>
 </html>
