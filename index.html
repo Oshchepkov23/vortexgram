@@ -174,9 +174,11 @@ textarea { resize: none; }
 #lock.peek #lockbio { opacity: .55; } #lock.peek #locksys { color: #4a4a58; }
 #spywarn { display: none; color: #ffb347; font-size: 1.15em; font-weight: 600; } #spywarn span { font-size: .8em; font-weight: 400; color: #ffffffa0; }
 #lock.spy #spywarn { display: block; }
-#lock.spy #lockpad, #lock.spy #lockkb, #lock.spy #pin { visibility: hidden; }
+#lock.spy #lockpad, #lock.spy #lockkb, #lock.spy #pin, #lock.spy #unlock, #lock.spy #locksys, #lock.spy #lockforgot { visibility: hidden; }
 body.shielded #app { filter: blur(28px) saturate(.4); }
 body.shielded::after { content: "🔒 VortexGram"; position: fixed; inset: 0; display: grid; place-items: center; font-size: 2em; color: #ffffff88; background: #000a; z-index: 60; pointer-events: none; }
+#lock.bioonly #lockpad, #lock.bioonly #lockkb, #lock.bioonly #pin, #lock.bioonly #unlock, #lock.bioonly #locksys { display: none !important; }
+#lock.bioonly #lockbio { font-size: 1.2em; padding: 1em 1.6em; opacity: 1 !important; } #lockforgot { opacity: .6; font-size: .9em; } #lock.peek #lockforgot { color: #4a4a58; }
 #lock.shake { animation: lks .35s; } @keyframes lks { 20%,60% { transform: translateX(-10px); } 40%,80% { transform: translateX(10px); } }
 #lock, #login { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8em; padding: 1.5em; text-align: center; overflow-y: auto; }
 #login .card { width: min(620px, 100%); display: flex; flex-direction: column; gap: .7em; }
@@ -198,11 +200,13 @@ input[type=range] { padding: 0; }
   <div id="lockst"></div>
   <input id="pin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Пароль" style="max-width:320px;text-align:center">
   <button class="main" id="unlock">Открыть</button>
+  <div id="lockzone" class="hint"></div>
   <div id="spywarn">👀 Рядом кто-то смотрит на экран<br><span>Кнопки скрыты. Прикрой экран или войди через Face ID</span></div>
   <div id="lockpad"></div>
   <div id="lockkb" class="hidden"></div>
   <button id="locksys" class="flat hidden"></button>
   <button id="lockbio" class="hidden"></button>
+  <button id="lockforgot" class="flat hidden">Забыл пароль?</button>
   <button id="peektog" class="flat" title="Ярче/тусклее">👁</button>
 </div>
 <div id="app" class="hidden">
@@ -238,6 +242,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=4.9.0"></script>
+<script type="module" src="app.js?v=5.0.0"></script>
 </body>
 </html>

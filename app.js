@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.9.0";
-import * as P from "./privacy.js?v=4.9.0";
+import * as V from "./voice.js?v=5.0.0";
+import * as P from "./privacy.js?v=5.0.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.9.0";
+const TG_URL = "./vendor/telegram.js?v=5.0.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -22,7 +22,8 @@ const S = Object.assign({}, DEF, { accounts: [], curAcc: "" }, JSON.parse(localS
 // ссылка-приглашение: …/vortexgram/#api=123456.abcdef… — данные приложения подставляются сами
 { const mm = location.hash.match(/api=(\d{3,12})\.([0-9a-f]{32})/i); if (mm) { S.apiId = mm[1]; S.apiHash = mm[2]; localStorage.setItem("vg", JSON.stringify(S)); } }
 if (!S.apiId && BUILTIN_API.id) { S.apiId = BUILTIN_API.id; S.apiHash = BUILTIN_API.hash; }
-const save = () => localStorage.setItem("vg", JSON.stringify(S));
+var WIPED = false;
+const save = () => { if (WIPED) return; localStorage.setItem("vg", JSON.stringify(typeof plainCopy === "function" ? plainCopy() : S)); if (typeof VK !== "undefined" && VK) saveSecrets(); };
 function applyLook() {
   document.documentElement.style.setProperty("--fs", S.fontSize + "px");
   document.body.classList.toggle("contrast", !!S.contrast);
@@ -91,6 +92,151 @@ function dayLabel(ts) {
 function linkify(t) { return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'); }
 const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (премиум|звезд)|перейди по ссылке|код из смс|код подтверждения|скинь код|данные карты|cvv|срочно переведи|nft за|airdrop)/i;
 
+
+// ================= СЕЙФ: шифрование данных приложения =================
+// Ключ сейфа K (AES-256-GCM, случайный) хранится только в зашифрованном виде:
+//  • паролем (PBKDF2-SHA-256, число раундов подбирается под мощность устройства — на ПК больше);
+//  • кодом восстановления (125 бит случайности);
+//  • биометрией: через Secure Enclave / TPM (WebAuthn PRF), если устройство умеет.
+// Без пароля, кода или биометрии данные не расшифровать: ни переустановка, ни сервисный центр, ни ИИ не помогут.
+var VK = null; // ключ сейфа в памяти, пока приложение разблокировано
+var VAULT_KEY = "vg-vault";
+var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+function vaultMeta() { try { return JSON.parse(localStorage.getItem("vg-vault") || "null"); } catch { return null; } }
+function vaultSet(m) { localStorage.setItem("vg-vault", JSON.stringify(m)); }
+const te = new TextEncoder(), td = new TextDecoder();
+const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+async function aesEnc(key, bytes) { const iv = rnd(12); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes)); const o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return b64u(o); }
+async function aesDec(key, s) { const b = unb64u(s); return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12))); }
+const importAes = (raw, extractable = false) => crypto.subtle.importKey("raw", raw, "AES-GCM", extractable, ["encrypt", "decrypt"]);
+async function kdf(secret, salt, iters) {
+  const base = await crypto.subtle.importKey("raw", te.encode(secret.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  return importAes(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64u(salt), iterations: iters, hash: "SHA-256" }, base, 256));
+}
+async function calibrateIters() {
+  // сколько раундов устройство делает за ~0.8 с; минимум — рекомендация OWASP (600 000), максимум 5 млн
+  const t0 = performance.now(); await kdf("probe", b64u(rnd(16)), 100000); const ms = performance.now() - t0;
+  return Math.max(600000, Math.min(5000000, Math.round(100000 * 800 / Math.max(ms, 1) / 50000) * 50000));
+}
+const RC_ALPH = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // без I, L, O, U — не перепутать
+function newRecoveryCode() { const b = rnd(25); return [...b].map((x) => RC_ALPH[x & 31]).join("").match(/.{5}/g).join("-"); }
+const normCode = (c) => c.toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+
+async function vaultCreate(password) {
+  const raw = rnd(32), K = await importAes(raw, true), iters = await calibrateIters(), code = newRecoveryCode();
+  const m = { v: 1, iters, saltPw: b64u(rnd(16)), saltRc: b64u(rnd(16)), fails: 0 };
+  m.wrapPw = await aesEnc(await kdf(password, m.saltPw, iters), raw);
+  m.wrapRc = await aesEnc(await kdf(normCode(code), m.saltRc, iters), raw);
+  m.check = await aesEnc(K, te.encode("vortexgram-ok"));
+  vaultSet(m); VK = K; raw.fill(0);
+  saveSecrets();
+  return code;
+}
+async function vaultOpenWith(kind, secret) {
+  const m = vaultMeta(); if (!m) return false;
+  try {
+    const raw = kind === "pw" ? await aesDec(await kdf(secret, m.saltPw, m.iters), m.wrapPw)
+      : kind === "rc" ? await aesDec(await kdf(normCode(secret), m.saltRc, m.iters), m.wrapRc)
+      : await aesDec(secret, kind === "prf" ? m.wrapBio : m.wrapDev);
+    const K = await importAes(raw, true); raw.fill(0);
+    if (td.decode(await aesDec(K, m.check)) !== "vortexgram-ok") return false;
+    VK = K; m.fails = 0; vaultSet(m);
+    await loadSecrets();
+    return true;
+  } catch { return false; }
+}
+async function vaultChangePassword(password) {
+  const m = vaultMeta(); if (!m || !VK) return;
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK).catch(() => null) || []);
+  if (!raw.length) return;
+  m.wrapPw = await aesEnc(await kdf(password, m.saltPw, m.iters), raw); raw.fill(0); vaultSet(m);
+}
+// секреты (вход в Telegram и т. п.) лежат только внутри сейфа
+async function saveSecrets() {
+  if (!VK) return;
+  const sec = { S: {}, acc: S.accounts.map((a) => a.session || "") };
+  for (const f of SECRET_FIELDS) if (S[f]) sec.S[f] = S[f];
+  const m = vaultMeta(); if (!m) return;
+  m.data = await aesEnc(VK, te.encode(JSON.stringify(sec))); vaultSet(m);
+}
+async function loadSecrets() {
+  const m = vaultMeta(); if (!m?.data || !VK) return;
+  const sec = JSON.parse(td.decode(await aesDec(VK, m.data)));
+  Object.assign(S, sec.S || {}); (sec.acc || []).forEach((x, i) => { if (S.accounts[i] && x) S.accounts[i].session = x; });
+}
+function plainCopy() { // то, что можно хранить открыто
+  if (!vaultMeta()) return S;
+  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+  const c = { ...S, accounts: S.accounts.map((a) => ({ ...a, session: "" })) };
+  for (const f of SECRET_FIELDS) delete c[f];
+  return c;
+}
+// биометрия, привязанная к сейфу
+async function vaultBioEnroll() {
+  const m = vaultMeta(); if (!m || !VK) throw new Error("сначала задай пароль");
+  const prfSalt = rnd(32);
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: rnd(32), rp: { name: "VortexGram" }, user: { id: rnd(16), name: "VortexGram — сейф", displayName: "VortexGram" },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" },
+    timeout: 60000, attestation: "none", extensions: { prf: { eval: { first: prfSalt } } } } });
+  S.bioId = b64u(cred.rawId); m.prfSalt = b64u(prfSalt);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK));
+  let prf = cred.getClientExtensionResults?.()?.prf;
+  if (prf?.enabled && !prf.results?.first) { // некоторые устройства отдают ключ только при входе
+    const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), userVerification: "required", allowCredentials: [{ type: "public-key", id: cred.rawId }], extensions: { prf: { eval: { first: prfSalt } } } } });
+    prf = a.getClientExtensionResults?.()?.prf;
+  }
+  if (prf?.results?.first) { m.wrapBio = await aesEnc(await importAes(new Uint8Array(prf.results.first)), raw); delete m.wrapDev; m.bioMode = "prf"; }
+  else { // запасной путь: ключ устройства, который нельзя вынести из браузера
+    const dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await keyStore("put", dk); m.wrapDev = await aesEnc(dk, raw); delete m.wrapBio; m.bioMode = "device";
+  }
+  raw.fill(0); vaultSet(m); save();
+}
+async function vaultBioOpen() {
+  const m = vaultMeta(); if (!m || !S.bioId) return false;
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: rnd(32), userVerification: "required", timeout: 60000,
+    allowCredentials: [{ type: "public-key", id: unb64u(S.bioId), transports: ["internal", "hybrid"] }],
+    ...(m.prfSalt ? { extensions: { prf: { eval: { first: unb64u(m.prfSalt) } } } } : {}) } });
+  const ad = new Uint8Array(a?.response?.authenticatorData || []);
+  if (!a || b64u(a.rawId) !== S.bioId || ad.length <= 32 || !(ad[32] & 0x04)) return false;
+  const prf = a.getClientExtensionResults?.()?.prf?.results?.first;
+  if (m.wrapBio && prf) return vaultOpenWith("prf", await importAes(new Uint8Array(prf)));
+  if (m.wrapDev) { const dk = await keyStore("get"); return dk ? vaultOpenWith("dev", dk) : false; }
+  return false;
+}
+function keyStore(op, key) {
+  return new Promise((ok, bad) => {
+    const r = indexedDB.open("vg-keys", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("k");
+    r.onsuccess = () => { const t = r.result.transaction("k", op === "get" ? "readonly" : "readwrite").objectStore("k");
+      const q = op === "get" ? t.get("dev") : op === "del" ? t.delete("dev") : t.put(key, "dev"); q.onsuccess = () => ok(q.result); q.onerror = () => bad(q.error); };
+    r.onerror = () => bad(r.error);
+  });
+}
+// полное стирание: всё, что VortexGram хранит на этом устройстве
+async function wipeEverything() {
+  WIPED = true; VK = null;
+  try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ }
+  try { for (const d of (await indexedDB.databases?.()) || [{ name: "vortexgram" }, { name: "vg-keys" }]) indexedDB.deleteDatabase(d.name); } catch { /* */ }
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* */ }
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch { /* */ }
+}
+// шифрование сохранённых сообщений (удалённые/изменённые)
+const OPEN_FIELDS = ["k", "chat", "deleted", "date", "id"];
+async function encRec(rec) {
+  if (!VK || !vaultMeta()) return rec;
+  const o = {}, hid = {}; for (const [k, v] of Object.entries(rec)) (OPEN_FIELDS.includes(k) ? o : hid)[k] = v;
+  o.enc = await aesEnc(VK, te.encode(JSON.stringify(hid))); return o;
+}
+async function decRec(rec) {
+  if (!rec?.enc) return rec;
+  if (!VK) return { ...rec, text: "🔒" };
+  try { const { enc, ...o } = rec; return { ...o, ...JSON.parse(td.decode(await aesDec(VK, enc))) }; } catch { return { ...rec, text: "🔒" }; }
+}
+
 // ================= хранилище сообщений (IndexedDB) =================
 let DB;
 function openDB(name = "vortexgram") {
@@ -102,10 +248,10 @@ function openDB(name = "vortexgram") {
 }
 const tx = (mode) => DB.transaction("msgs", mode).objectStore("msgs");
 const idb = (req) => new Promise((ok, bad) => { req.onsuccess = () => ok(req.result); req.onerror = () => bad(req.error); });
-async function dbPut(rec) { return idb(tx("readwrite").put(rec)); }
-async function dbGet(k) { return idb(tx("readonly").get(k)); }
-async function dbChat(chat) { return idb(tx("readonly").index("chat").getAll(chat)); }
-async function dbDeleted() { return idb(tx("readonly").index("deleted").getAll(1)); }
+async function dbPut(rec) { const e = await encRec(rec); return idb(tx("readwrite").put(e)); }
+async function dbGet(k) { return decRec(await idb(tx("readonly").get(k))); }
+async function dbChat(chat) { return Promise.all((await idb(tx("readonly").index("chat").getAll(chat))).map(decRec)); }
+async function dbDeleted() { return Promise.all((await idb(tx("readonly").index("deleted").getAll(1))).map(decRec)); }
 async function dbClear() { return idb(tx("readwrite").clear()); }
 
 // ================= Telegram =================
@@ -250,7 +396,7 @@ async function loginScreen() {
 async function boot() {
   applyLook();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  if (S.pinHash) await lockScreen();
+  if (vaultMeta() || S.pinHash) await lockScreen();
   try {
     if (!S.session || !S.apiId) await loginScreen();
     else {
@@ -845,7 +991,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.9.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.0.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -867,7 +1013,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.9.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.0.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -876,7 +1022,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.9.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.0.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -978,7 +1124,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.9.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.0.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1514,35 +1660,51 @@ function privacyDialog() {
   nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
   nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
   const pin = document.createElement("div"); pin.className = "field";
-  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
+  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${vaultMeta() || S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
     <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="antipeek" ${S.antiPeek ? "checked" : ""}><span>🙈 Защита от подсматривания<br><span class="hint">кнопки каждый раз перемешаны, не подсвечиваются, длина PIN не видна, тусклые цифры — со стороны не разобрать</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spydet" ${S.spyDetect ? "checked" : ""}><span>👀 Детектор подглядывающих<br><span class="hint">пока вводишь пароль, фронтальная камера смотрит, нет ли за тобой второго лица. Если есть — кнопки мгновенно гаснут. Всё на устройстве, видео никуда не уходит</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="shieldchk" ${S.shield ? "checked" : ""}><span>🛡 Шторка для переписки<br><span class="hint">когда сворачиваешь приложение или переключаешься — чаты размыты, в списке приложений их не прочитать</span></span></label>
     <div id="biobox"></div>
-    ${S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать PIN</button>' : ""}`;
+    <div style="margin-top:.6em">🧨 Стереть всё после неверных попыток: <select id="wipesel" style="width:auto">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === (S.wipeAfter ?? 10) ? "selected" : ""}>${n ? n + " попыток" : "никогда"}</option>`).join("")}</select></div>
+    ${vaultMeta() ? '<button id="newrc" style="margin-top:.5em">🔑 Новый код восстановления</button>' : ""}
+    <button id="zonesbtn" style="margin-top:.5em">📍 Места: дом, работа, чужие места</button>
+    ${vaultMeta() || S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать пароль</button>' : ""}`;
   d.append(pin);
   pin.querySelector("#antipeek").onchange = (e) => { S.antiPeek = e.target.checked; save(); };
+  pin.querySelector("#wipesel").onchange = (e) => { S.wipeAfter = +e.target.value; save(); };
+  pin.querySelector("#zonesbtn").onclick = zonesDialog;
+  pin.querySelector("#newrc")?.addEventListener("click", async () => {
+    if (!VK) return; const m = vaultMeta(); const code = newRecoveryCode(); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK));
+    m.saltRc = b64u(rnd(16)); m.wrapRc = await aesEnc(await kdf(normCode(code), m.saltRc, m.iters), raw); raw.fill(0); vaultSet(m); showRecoveryCode(code);
+  });
   pin.querySelector("#spydet").onchange = async (e) => {
     S.spyDetect = e.target.checked; save();
     if (S.spyDetect) { try { (await realGUMorNative({ video: { facingMode: "user" } })).getTracks().forEach((t) => t.stop()); toast("👀 Детектор включён"); } catch { S.spyDetect = false; e.target.checked = false; save(); toast("Нужно разрешить камеру"); } }
   };
   pin.querySelector("#shieldchk").onchange = (e) => { S.shield = e.target.checked; save(); };
-  pin.querySelector("#pinoff")?.addEventListener("click", () => { S.pinHash = ""; S.bioId = ""; save(); toast("PIN и биометрия убраны"); });
+  pin.querySelector("#pinoff")?.addEventListener("click", async () => {
+    if (!(await modal("Убрать пароль?", "Сейф будет снят: данные снова будут храниться без шифрования.", [["Нет", false], ["Убрать", true]]))) return;
+    localStorage.removeItem(VAULT_KEY); keyStore("del").catch(() => {}); VK = null; S.pinHash = ""; S.bioId = ""; S.pinLen = 0; save(); toast("Пароль и сейф убраны");
+  });
   bioAvailable().then((okBio) => {
     const box = pin.querySelector("#biobox");
     if (!okBio) { box.innerHTML = `<div class="hint" style="margin-top:.5em">Face ID / Touch ID на этом устройстве недоступны${isIOS && !isStandalone() ? " (на iPad — открой VortexGram с экрана «Домой»)" : ""}.</div>`; return; }
-    box.innerHTML = `<label class="ck" style="margin-top:.5em"><input type="checkbox" id="biochk" ${S.bioId ? "checked" : ""} ${S.pinHash ? "" : "disabled"}><span>🔓 Разблокировка через ${bioName()}<br><span class="hint">${S.pinHash ? "PIN тоже остаётся — можно ввести его вместо" : "сначала задай PIN"}</span></span></label>`;
+    box.innerHTML = `<label class="ck" style="margin-top:.5em"><input type="checkbox" id="biochk" ${S.bioId ? "checked" : ""} ${vaultMeta() || S.pinHash ? "" : "disabled"}><span>🔓 Разблокировка через ${bioName()}<br><span class="hint">${vaultMeta() || S.pinHash ? "пароль тоже остаётся — можно ввести его вместо" : "сначала задай пароль"}</span></span></label>`;
     box.querySelector("#biochk").onchange = async (e) => {
       if (e.target.checked) {
-        try { await bioEnroll(); toast("🔓 Вход через " + bioName() + " включён"); }
+        try { if (vaultMeta()) await vaultBioEnroll(); else await bioEnroll(); toast("🔓 Вход через " + bioName() + " включён" + (vaultMeta()?.bioMode === "prf" ? " · ключ в Secure Enclave" : "")); }
         catch (err) { e.target.checked = false; toast(err?.name === "NotAllowedError" ? "Отменено" : "Не получилось: " + (err.message || err)); }
-      } else { S.bioId = ""; save(); toast("Биометрия выключена — только PIN"); }
+      } else { S.bioId = ""; const m = vaultMeta(); if (m) { delete m.wrapBio; delete m.wrapDev; delete m.prfSalt; vaultSet(m); keyStore("del").catch(() => {}); } save(); toast("Биометрия выключена — только пароль"); }
     };
   });
   return modal("Приватность и защита", d, [["Готово", true]]).then(async () => {
     const v = d.querySelector("#pinnew").value.trim(); S.autolockMin = Math.max(0, parseInt(d.querySelector("#al").value) || 0);
-    if (v) { S.pinSalt = crypto.randomUUID(); S.pinHash = await pinHash(v, S.pinSalt); S.pinLen = /^\d+$/.test(v) ? v.length : 0; S.pinDigits = /^\d+$/.test(v); toast("🔒 Пароль установлен"); }
+    if (v) {
+      S.pinLen = /^\d+$/.test(v) ? v.length : 0; S.pinDigits = /^\d+$/.test(v); S.pinHash = "";
+      if (vaultMeta() && VK) { toast("Меняю пароль…"); await vaultChangePassword(v); toast("🔒 Пароль изменён"); }
+      else { toast("🔐 Создаю сейф — несколько секунд…"); const code = await vaultCreate(v); save(); showRecoveryCode(code); }
+    }
     save();
     if (S.notifyNew && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
   });
@@ -1679,7 +1841,7 @@ async function spyStart(L) {
     const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
     if (!me2.on) return st.getTracks().forEach((t) => t.stop());
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=4.9.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.0.0"));
     const fd = await M.loadFace();
     me2.st = st; let lastTs = 0, seen = 0;
     me2.t = setInterval(() => {
@@ -1701,6 +1863,74 @@ document.addEventListener("visibilitychange", () => shieldOn(document.hidden));
 if (matchMedia("(pointer: coarse)").matches) { window.addEventListener("blur", () => { if (!PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
 window.addEventListener("pagehide", () => shieldOn(true));
 
+
+// ---------- код восстановления ----------
+function showRecoveryCode(code, migrated = false) {
+  const d = document.createElement("div");
+  d.innerHTML = `${migrated ? '<div class="hint" style="margin-bottom:.5em">Твой пароль теперь защищает зашифрованный сейф.</div>' : ""}
+    <div>Это <b>код восстановления</b>. Только им можно открыть VortexGram, если забудешь пароль.</div>
+    <div style="font:700 1.35em/1.6 ui-monospace,monospace;letter-spacing:.06em;text-align:center;margin:.7em 0;padding:.5em;border-radius:12px;background:#ffffff12;user-select:all">${esc(code)}</div>
+    <div class="hint">• Запиши его <b>на бумаге</b> и спрячь дома. Не фотографируй и не отправляй никому, даже себе в «Избранное».<br>
+    • Я его не храню: потеряешь и пароль, и код — данные VortexGram на этом устройстве не откроет <b>никто</b>, даже сервисный центр.<br>
+    • Сам аккаунт Telegram не пропадёт: войдёшь заново по номеру или QR.</div>
+    <label class="ck" style="margin-top:.6em"><input type="checkbox" id="rcok"><span>Я записал код</span></label>`;
+  const btn = [["Готово", true]];
+  const p = modal("🔑 Код восстановления", d, btn);
+  const ok = d.closest(".modal")?.querySelector(".btns .main"); if (ok) { ok.disabled = true; d.querySelector("#rcok").onchange = (e) => { ok.disabled = !e.target.checked; }; }
+  return p;
+}
+
+// ---------- места и уровни доверия ----------
+const ZONE_LEVELS = {
+  home: { name: "🏠 Дом", desc: "всё: пароль с любой клавиатуры, кнопки, биометрия" },
+  work: { name: "💼 Работа / учёба", desc: "пароль только на защитной клавиатуре + биометрия" },
+  trusted: { name: "🤝 Знакомое место", desc: "защитные кнопки (цифры) + биометрия" },
+};
+const distM = (a, b) => { const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+function herePos(timeout = 6000) {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), () => ok(null), { enableHighAccuracy: true, timeout, maximumAge: 30000 });
+  });
+}
+// где я сейчас: дом/работа/знакомое место или «чужое место»
+async function currentZone() {
+  if (!S.zones?.length) return { level: "home", name: "" }; // места не заданы — как раньше
+  const p = await herePos(); if (!p) return { level: "public", name: "место не определено" };
+  for (const z of S.zones) { const d = distM(p, z); if (d + Math.min(p.acc, 150) <= z.r) return { level: z.level, name: z.name }; }
+  return { level: "public", name: "чужое место" };
+}
+async function zonesDialog() {
+  const d = document.createElement("div");
+  const draw = () => {
+    d.innerHTML = `<div class="hint">Отметь места, где ты бываешь чаще всего. Чем «чужее» место, тем меньше способов войти:<br>
+      ${Object.values(ZONE_LEVELS).map((l) => `<b>${l.name}</b> — ${l.desc}`).join("<br>")}<br><b>🌍 Все остальные места</b> — только Face ID / Touch ID (пароль вообще не показывается).</div>
+      <div id="zl" style="margin:.6em 0"></div>
+      <div><b>Добавить место, где я сейчас:</b></div>
+      <select id="zlev">${Object.entries(ZONE_LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join("")}</select>
+      <div style="margin-top:.4em">Радиус: <select id="zr" style="width:auto"><option value="60">60 м — одна квартира/дом</option><option value="120" selected>120 м — дом и двор</option><option value="300">300 м — кампус, офис</option></select></div>
+      <button id="zadd" style="margin-top:.5em">📍 Отметить это место</button>`;
+    const zl = d.querySelector("#zl");
+    (S.zones || []).forEach((z, i) => { const r = document.createElement("div"); r.className = "row";
+      r.innerHTML = `<span style="flex:1">${ZONE_LEVELS[z.level]?.name || z.level} · ${esc(z.name)} · ${z.r} м</span><button class="flat">🗑</button>`;
+      r.querySelector("button").onclick = () => { S.zones.splice(i, 1); save(); draw(); }; zl.append(r); });
+    if (!S.zones?.length) zl.innerHTML = '<div class="hint">Мест пока нет — сейчас вход работает везде одинаково.</div>';
+    d.querySelector("#zadd").onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = "Определяю место… (стой на месте)";
+      const pts = []; for (let i = 0; i < 3; i++) { const p = await herePos(10000); if (p) pts.push(p); }
+      if (!pts.length) { toast("Не удалось узнать место — разреши геолокацию"); return draw(); }
+      const best = pts.sort((a, b) => a.acc - b.acc)[0];
+      const lvl = d.querySelector("#zlev").value, nm = (await ask("Название места", "Например: Дом, Универ", { value: ZONE_LEVELS[lvl].name.replace(/^\S+\s/, "") })) || "Место";
+      S.zones = S.zones || []; S.zones.push({ level: lvl, name: nm.trim(), lat: best.lat, lon: best.lon, r: Math.max(+d.querySelector("#zr").value, Math.round(best.acc)) }); save();
+      toast(`📍 «${nm}» отмечено (точность ${Math.round(best.acc)} м)`); draw();
+    };
+  };
+  draw();
+  if (S.zones?.length && !S.bioId) toast("Совет: включи Face ID / Touch ID — в чужих местах войти можно будет только им");
+  return modal("📍 Места и доверие", d, [["Готово", true]]);
+}
+
 // ---------- экран блокировки с защитой от подсматривания ----------
 let lockBusy = null, pinFails = 0, pinBlockUntil = 0;
 function lockScreen() {
@@ -1720,11 +1950,20 @@ function lockScreen() {
     };
     const check = async (v) => {
       if (Date.now() < pinBlockUntil) { st.textContent = `Подожди ${Math.ceil((pinBlockUntil - Date.now()) / 1000)} с`; return; }
-      if ((await pinHash(v, S.pinSalt)) === S.pinHash) { pinFails = 0; st.textContent = ""; return done(); }
+      st.textContent = "Проверяю…";
+      if (vaultMeta() ? await vaultOpenWith("pw", v) : (await pinHash(v, S.pinSalt)) === S.pinHash) {
+        pinFails = 0; st.textContent = "";
+        if (!vaultMeta()) { const code = await vaultCreate(v); S.pinHash = ""; save(); setTimeout(() => showRecoveryCode(code, true), 800); } // переход старого PIN на сейф
+        return done();
+      }
       pinFails++; typed = ""; txt.value = ""; pulse(); navigator.vibrate?.([60, 40, 60]);
+      { const m = vaultMeta(); if (m) { m.fails = (m.fails || 0) + 1; vaultSet(m);
+        const left = (S.wipeAfter || 10) - m.fails;
+        if (S.wipeAfter && left <= 0) { st.textContent = "Стираю данные…"; await wipeEverything(); alert("VortexGram: превышено число попыток. Все данные приложения на этом устройстве стёрты."); return location.reload(); }
+        if (S.wipeAfter && left <= 3) st.dataset.warn = `⚠️ Осталось попыток до стирания: ${left}`; else delete st.dataset.warn; } }
       L.classList.remove("shake"); void L.offsetWidth; L.classList.add("shake");
       if (pinFails >= 5) { pinBlockUntil = Date.now() + 30000 * (pinFails - 4); st.textContent = "Много ошибок — подожди 30 с"; }
-      else st.textContent = "Неверно";
+      else st.textContent = "Неверно" + (st.dataset.warn ? " · " + st.dataset.warn : "");
       if (digits) buildPad(); else if (!sysMode) buildKb();
     };
     const buildPad = () => {
@@ -1764,9 +2003,16 @@ function lockScreen() {
       r.append(mk("✓", "fn ok", () => typed && check(typed)));
       kb.append(r);
     };
+    let zone = S.zones?.length ? "wait" : "home"; // пока место не определено — только биометрия
     const applyMode = () => {
+      const bioOnly = (zone === "public" || zone === "wait") && !!S.bioId;
+      L.classList.toggle("bioonly", bioOnly);
+      if (zone !== "home") sysMode = false; // обычная клавиатура и автозаполнение — только дома
       kb.classList.toggle("hidden", digits || sysMode); txt.classList.toggle("hidden", digits || !sysMode); $("#unlock").classList.toggle("hidden", digits || !sysMode);
-      sysBtn.classList.toggle("hidden", digits || !S.antiPeek);
+      sysBtn.classList.toggle("hidden", digits || !S.antiPeek || zone !== "home");
+      $("#lockforgot").classList.toggle("hidden", !vaultMeta() || !["home", "work"].includes(zone));
+      L.classList.toggle("peek", !!S.antiPeek || zone !== "home");
+      $("#lockzone").textContent = zone === "wait" ? "📍 Определяю, где ты…" : zone === "public" ? (S.bioId ? "🌍 Чужое место — вход только через " + bioName() : "🌍 Чужое место — будь осторожен с паролем") : zone === "home" && !S.zones?.length ? "" : "📍 " + (ZONE_LEVELS[zone]?.name || "");
       sysBtn.textContent = sysMode ? "🛡 Защитная клавиатура" : "⌨️ Обычная клавиатура / 🔑 автозаполнение";
       if (!digits && sysMode) { txt.value = ""; setTimeout(() => txt.focus(), 150); } else if (!digits) { buildKb(); txt.blur(); }
     };
@@ -1780,19 +2026,35 @@ function lockScreen() {
     const bio = $("#lockbio");
     bio.classList.toggle("hidden", !S.bioId);
     bio.textContent = "🔓 Войти через " + bioName();
-    bio.onclick = async () => { spyStop(); try { if (await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
+    bio.onclick = async () => { spyStop(); try { if (vaultMeta() ? await vaultBioOpen() : await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
     // на компьютерах и Android биометрию можно предложить сразу; на iPhone/iPad Apple требует нажатие кнопки
     if (S.bioId && !isIOS) setTimeout(() => bio.click(), 300);
+    if (zone === "wait") currentZone().then((z) => { zone = z.level; applyMode(); });
+    // забыл пароль: код восстановления (только дома или на работе — в чужом месте его не вводят)
+    $("#lockforgot").onclick = async () => {
+      spyStop();
+      const code = await ask("🔑 Код восстановления", "Впиши код из 25 знаков, который ты записал (дефисы можно не ставить):");
+      if (!code) return;
+      st.textContent = "Проверяю код…";
+      if (await vaultOpenWith("rc", code)) {
+        const np = await ask("Новый пароль", "Придумай новый пароль для VortexGram:", { password: true });
+        if (np) { await vaultChangePassword(np); S.pinLen = /^\d+$/.test(np) ? np.length : 0; S.pinDigits = /^\d+$/.test(np); save(); toast("🔒 Пароль изменён"); }
+        return done();
+      }
+      const m = vaultMeta(); m.fails = (m.fails || 0) + 1; vaultSet(m);
+      st.textContent = "Код не подошёл";
+      if (S.wipeAfter && m.fails >= S.wipeAfter) { await wipeEverything(); alert("VortexGram: превышено число попыток. Все данные приложения на этом устройстве стёрты."); location.reload(); }
+    };
     pulse(); st.textContent = "";
   });
   return lockBusy;
 }
-function lockNow() { if (!S.pinHash) return toast("Сначала задай PIN: ☰ → Приватность"); lockScreen(); }
+function lockNow() { if (!S.pinHash && !vaultMeta()) return toast("Сначала задай пароль: ☰ → Уведомления и звук → Замок"); lockScreen(); }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) clearBadge();
   if (document.hidden) hiddenAt = Date.now();
-  else if (S.pinHash && S.autolockMin && Date.now() - hiddenAt > S.autolockMin * 60000 && hiddenAt) lockScreen();
+  else if ((S.pinHash || vaultMeta()) && S.autolockMin && Date.now() - hiddenAt > S.autolockMin * 60000 && hiddenAt) lockScreen();
 });
 
 // ---------- привязка кнопок ----------
