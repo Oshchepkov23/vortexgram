@@ -37,7 +37,7 @@ export const MASKS = {
 };
 
 let mpPromise = null, facePromise = null;
-async function loadFace() {
+export async function loadFace() {
   if (!facePromise) facePromise = (async () => {
     const mp = await import("./vendor/mp/vision_bundle.mjs");
     const files = await mp.FilesetResolver.forVisionTasks(new URL("./vendor/mp", import.meta.url).href);

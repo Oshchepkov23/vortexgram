@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=4.8.0";
-import * as P from "./privacy.js?v=4.8.0";
+import * as V from "./voice.js?v=4.9.0";
+import * as P from "./privacy.js?v=4.9.0";
 
-const TG_URL = "./vendor/telegram.js?v=4.8.0";
+const TG_URL = "./vendor/telegram.js?v=4.9.0";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
   ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none", videoMask: "none",
-  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true,
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true, spyDetect: false, shield: true,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
@@ -845,7 +845,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=4.8.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=4.9.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -867,7 +867,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.8.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=4.9.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -876,7 +876,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.8.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=4.9.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -978,7 +978,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=4.8.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=4.9.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1517,10 +1517,17 @@ function privacyDialog() {
   pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
     <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="antipeek" ${S.antiPeek ? "checked" : ""}><span>🙈 Защита от подсматривания<br><span class="hint">кнопки каждый раз перемешаны, не подсвечиваются, длина PIN не видна, тусклые цифры — со стороны не разобрать</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spydet" ${S.spyDetect ? "checked" : ""}><span>👀 Детектор подглядывающих<br><span class="hint">пока вводишь пароль, фронтальная камера смотрит, нет ли за тобой второго лица. Если есть — кнопки мгновенно гаснут. Всё на устройстве, видео никуда не уходит</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="shieldchk" ${S.shield ? "checked" : ""}><span>🛡 Шторка для переписки<br><span class="hint">когда сворачиваешь приложение или переключаешься — чаты размыты, в списке приложений их не прочитать</span></span></label>
     <div id="biobox"></div>
     ${S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать PIN</button>' : ""}`;
   d.append(pin);
   pin.querySelector("#antipeek").onchange = (e) => { S.antiPeek = e.target.checked; save(); };
+  pin.querySelector("#spydet").onchange = async (e) => {
+    S.spyDetect = e.target.checked; save();
+    if (S.spyDetect) { try { (await realGUMorNative({ video: { facingMode: "user" } })).getTracks().forEach((t) => t.stop()); toast("👀 Детектор включён"); } catch { S.spyDetect = false; e.target.checked = false; save(); toast("Нужно разрешить камеру"); } }
+  };
+  pin.querySelector("#shieldchk").onchange = (e) => { S.shield = e.target.checked; save(); };
   pin.querySelector("#pinoff")?.addEventListener("click", () => { S.pinHash = ""; S.bioId = ""; save(); toast("PIN и биометрия убраны"); });
   bioAvailable().then((okBio) => {
     const box = pin.querySelector("#biobox");
@@ -1663,6 +1670,37 @@ async function bioCheck() {
   return !!a && b64u(a.rawId) === S.bioId && ad.length > 32 && (ad[32] & 0x04) !== 0;
 }
 
+// ---------- детектор подглядывающих: фронтальная камера считает лица, ИИ прямо на устройстве ----------
+let spy = null;
+async function spyStart(L) {
+  spyStop();
+  const me2 = spy = { on: true };
+  try {
+    const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
+    if (!me2.on) return st.getTracks().forEach((t) => t.stop());
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=4.9.0"));
+    const fd = await M.loadFace();
+    me2.st = st; let lastTs = 0, seen = 0;
+    me2.t = setInterval(() => {
+      if (v.readyState < 2) return;
+      let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
+      let n = 0; try { n = (fd.detectForVideo(v, ts).detections || []).filter((d) => (d.categories?.[0]?.score ?? 1) > 0.5).length; } catch { return; }
+      seen = n > 1 ? 4 : Math.max(0, seen - 1); // после того как чужое лицо ушло, ещё секунду прячу
+      L.classList.toggle("spy", seen > 0);
+    }, 300);
+  } catch (e) { console.warn("spy", e); }
+}
+function spyStop() { if (!spy) return; spy.on = false; clearInterval(spy.t); spy.st?.getTracks().forEach((t) => t.stop()); $("#lock")?.classList.remove("spy"); spy = null; }
+const realGUMorNative = (c) => (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))(c);
+
+// ---------- шторка: в переключателе приложений и при уходе с экрана переписка размыта ----------
+function shieldOn(on) { document.body.classList.toggle("shielded", !!(on && S.shield)); }
+document.addEventListener("visibilitychange", () => shieldOn(document.hidden));
+// на iPad/телефоне «потеря фокуса» = переключатель приложений; на компьютере — просто клик в другое окно, там не прячу
+if (matchMedia("(pointer: coarse)").matches) { window.addEventListener("blur", () => { if (!PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
+window.addEventListener("pagehide", () => shieldOn(true));
+
 // ---------- экран блокировки с защитой от подсматривания ----------
 let lockBusy = null, pinFails = 0, pinBlockUntil = 0;
 function lockScreen() {
@@ -1674,7 +1712,8 @@ function lockScreen() {
     const pad = $("#lockpad"), txt = $("#pin"), st = $("#lockst"), dots = $("#lockdots");
     const digits = S.pinLen > 0; // старый пароль неизвестного вида — обычное поле
     pad.classList.toggle("hidden", !digits);
-    const done = () => { L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
+    const done = () => { spyStop(); L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
+    if (S.spyDetect) spyStart(L);
     const pulse = () => { // длину PIN не показываю — только «вспышка» на каждое нажатие
       dots.classList.remove("blink"); void dots.offsetWidth; dots.classList.add("blink");
       dots.textContent = typed ? "•".repeat(3 + Math.floor(Math.random() * 4)) : "";
@@ -1695,7 +1734,11 @@ function lockScreen() {
       pad.innerHTML = "";
       order.forEach((n, i) => {
         if (i === 9) pad.append(mk("⌫", "fn", () => { typed = typed.slice(0, -1); pulse(); }));
-        pad.append(mk(n, "", () => { typed += n; pulse(); navigator.vibrate?.(8); if (S.pinLen && typed.length >= S.pinLen) check(typed); }));
+        pad.append(mk(n, "", () => {
+          typed += n; pulse(); navigator.vibrate?.(8);
+          if (S.pinLen && typed.length >= S.pinLen) return check(typed);
+          if (S.antiPeek) buildPad(); // после КАЖДОГО нажатия цифры меняются местами — по движению пальца ничего не понять
+        }));
       });
       pad.append(mk("✓", "fn ok", () => typed && check(typed)));
     };
@@ -1737,7 +1780,7 @@ function lockScreen() {
     const bio = $("#lockbio");
     bio.classList.toggle("hidden", !S.bioId);
     bio.textContent = "🔓 Войти через " + bioName();
-    bio.onclick = async () => { try { if (await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
+    bio.onclick = async () => { spyStop(); try { if (await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
     // на компьютерах и Android биометрию можно предложить сразу; на iPhone/iPad Apple требует нажатие кнопки
     if (S.bioId && !isIOS) setTimeout(() => bio.click(), 300);
     pulse(); st.textContent = "";
