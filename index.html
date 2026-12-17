@@ -151,6 +151,29 @@ body.desk #side { width: clamp(15em, 30%, 24em); min-width: 0; max-width: none; 
 body.desk .box { max-height: calc(100vh - 2em); }
 body.desk .menu div { padding: .45em .8em; }
 #dropzone { position: fixed; inset: .6em; z-index: 60; border: 3px dashed #60a5fa; border-radius: 18px; background: #0b1220cc; display: grid; place-items: center; font-size: 1.4em; pointer-events: none; }
+/* 🧘 расслабиться */
+#relax { --rx1: #38bdf8; --rx2: #6366f1; position: fixed; inset: 0; z-index: 70; overflow-y: auto; padding: 1em max(1em, env(safe-area-inset-left)) 2em;
+  background: radial-gradient(circle at 50% 20%, color-mix(in srgb, var(--rx2) 35%, #070b12), #070b12 75%); transition: background 1.5s; }
+#relax .rxtop { display: flex; justify-content: space-between; align-items: center; font-size: 1.3em; max-width: 46em; margin: 0 auto; }
+#relax .rxtop button { background: #ffffff14; border-radius: 50%; width: 2.2em; height: 2.2em; font-size: .9em; }
+#relax .rxorb { position: relative; width: 12em; height: 12em; margin: 1em auto .4em; display: grid; place-items: center; }
+#relax .rxball { width: 7em; height: 7em; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, var(--rx1) 35%, var(--rx2)); box-shadow: 0 0 3em var(--rx1); opacity: .55; transition: opacity 1s; }
+#relax.playing .rxball { opacity: 1; animation: rxbreath 10s ease-in-out infinite; }
+#relax .rxring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--rx1); opacity: .25; }
+#relax.playing .rxring { animation: rxring 10s ease-in-out infinite; }
+#relax .rxtxt { position: absolute; font-size: 1.05em; font-weight: 600; text-shadow: 0 1px 6px #0009; }
+#relax .rxnow { text-align: center; color: #cfe3ff; min-height: 1.4em; margin-bottom: .6em; }
+#relax .rxsec { max-width: 46em; margin: 1em auto .5em; color: #9fb3c8; font-weight: 600; }
+#relax .rxgrid { max-width: 46em; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: .6em; }
+#relax .rxc { display: flex; gap: .7em; align-items: center; text-align: left; padding: .8em 1em; border-radius: 18px; background: #ffffff10; border: 1px solid #ffffff1a; color: inherit; font: inherit; transition: transform .2s, background .3s; }
+#relax .rxc small { color: #9fb3c8; } #relax .rxi { font-size: 1.8em; }
+#relax .rxc.on { background: linear-gradient(135deg, var(--rx1), var(--rx2)); border-color: transparent; transform: scale(1.02); }
+#relax .rxc.on small { color: #e6edf6; }
+#relax .rxctl { max-width: 46em; margin: 1.2em auto 0; display: flex; flex-wrap: wrap; gap: .8em 1.4em; align-items: center; }
+#relax .rxctl select { width: auto; }
+#relax .rxnote { max-width: 46em; margin: 1.2em auto 0; }
+@keyframes rxbreath { 0% { transform: scale(.75) } 40% { transform: scale(1.25) } 100% { transform: scale(.75) } }
+@keyframes rxring { 0% { transform: scale(.8); opacity: .15 } 40% { transform: scale(1.15); opacity: .5 } 100% { transform: scale(.8); opacity: .15 } }
 /* экран обновления */
 #updscr { position: fixed; inset: 0; z-index: 9999; background: radial-gradient(circle at 50% 35%, #16233a, #070b12 70%); display: grid; place-items: center; animation: ufade .3s; }
 #updscr .ubox { width: min(30em, 90vw); text-align: center; }
@@ -273,6 +296,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.5.0"></script>
+<script type="module" src="app.js?v=5.6.0"></script>
 </body>
 </html>

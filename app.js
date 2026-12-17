@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.5.0";
-import * as P from "./privacy.js?v=5.5.0";
+import * as V from "./voice.js?v=5.6.0";
+import * as P from "./privacy.js?v=5.6.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.5.0";
+const TG_URL = "./vendor/telegram.js?v=5.6.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.5.0";
+const APP_VERSION = "5.6.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1007,7 +1007,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.5.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.6.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1029,7 +1029,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.5.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.6.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1038,7 +1038,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.5.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.6.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1140,7 +1140,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.5.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.6.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1870,7 +1870,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.5.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.6.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2156,6 +2156,7 @@ function bindUI() {
     ["🧅 Tor — скрыть IP", torDialog],
     ["🔒 Приватность и защита", privacyDialog],
     ["🎭 Изменение голоса", voiceDialog],
+    ...(CHANNEL === "mobile" ? [["🧘 Расслабиться — звуки и ритмы", relaxDialog]] : []),
     ["🤖 Автоответы", rulesDialog],
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
@@ -2268,7 +2269,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.5.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.6.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2331,4 +2332,52 @@ function pcSettingsBlock() {
   w.querySelector("#pcauto").onchange = (e) => { S.pcAutostart = e.target.checked; save(); if (!pcCmd("autostart=" + (e.target.checked ? 1 : 0))) toast("Сработает после обновления программы"); else toast(e.target.checked ? "🚀 Будет запускаться с Fedora" : "Автозапуск выключен"); };
   w.querySelector("#pcshield").onchange = (e) => { S.shieldDesk = e.target.checked; save(); };
   return w;
+}
+
+
+// ================= 🧘 Расслабиться (планшеты и телефоны) =================
+let RX = null, RXmod = null;
+async function relaxDialog() {
+  RXmod = RXmod || await import("./relax.js?v=5.6.0");
+  RX = RX || new RXmod.Relax();
+  const M = RXmod.MODES;
+  document.getElementById("relax")?.remove();
+  const o = document.createElement("div"); o.id = "relax";
+  const card = (k) => `<button class="rxc" data-k="${k}"><span class="rxi">${M[k].icon}</span><span><b>${M[k].name}</b><br><small>${M[k].hint}</small></span></button>`;
+  o.innerHTML = `<div class="rxtop"><b>🧘 Расслабиться</b><button id="rxclose" aria-label="Закрыть">✕</button></div>
+    <div class="rxorb"><div class="rxring"></div><div class="rxball"></div><div class="rxtxt" id="rxtxt">Выбери звук</div></div>
+    <div class="rxnow" id="rxnow">&nbsp;</div>
+    <div class="rxsec">🎧 Только в наушниках — бинауральные ритмы</div>
+    <div class="rxgrid">${["alpha", "theta", "delta"].map(card).join("")}</div>
+    <div class="rxsec">🔊 Динамик или наушники — изохронные тоны и мягкий фильтр</div>
+    <div class="rxgrid">${["isoA", "isoT", "soft"].map(card).join("")}</div>
+    <div class="rxctl">
+      <label>🔈 Громкость <input type="range" id="rxvol" min="0" max="100" value="${Math.round((S.rxVol ?? 0.6) * 100)}"></label>
+      <label>⏱ Таймер <select id="rxtime">${[[0, "без таймера"], [10, "10 мин"], [20, "20 мин"], [30, "30 мин"], [60, "1 час"]].map(([v, n]) => `<option value="${v}" ${(S.rxTime ?? 20) == v ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <button id="rxstop" class="main">⏹ Стоп</button>
+    </div>
+    <div class="hint rxnote">Звук плавно нарастает и затихает (4 сек). Пока играет, экран не гаснет — можно положить iPad рядом.<br>
+      Это звуки для расслабления, а не лечение. Если тревога или паника сильные и не проходят — обратись к врачу или близкому человеку.</div>`;
+  document.body.append(o);
+  const setUI = () => {
+    const k = RX.mode; o.querySelectorAll(".rxc").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+    o.classList.toggle("playing", !!k);
+    if (k) { const c = M[k].color; o.style.setProperty("--rx1", c[0]); o.style.setProperty("--rx2", c[1]); }
+    $("#rxnow").textContent = k ? `▶ ${M[k].icon} ${M[k].name}` + (M[k].group === "bin" ? " · надень наушники 🎧" : "") : "\u00a0";
+  };
+  // дыхание: вдох 4 сек — выдох 6 сек (надпись в такт шару)
+  let breath = 0; const bt = setInterval(() => { if (!document.body.contains(o)) return clearInterval(bt); if (!RX.mode) { $("#rxtxt").textContent = "Выбери звук"; return; } breath = (breath + 1) % 10; $("#rxtxt").textContent = breath < 4 ? "Вдох…" : "Выдох…"; }, 1000);
+  o.querySelectorAll(".rxc").forEach((b) => b.onclick = async () => {
+    const k = b.dataset.k;
+    if (RX.mode === k) { await RX.stop(); keepAwake(false); setUI(); return; }
+    if (M[k].group === "bin" && !S.rxPhonesOk) { S.rxPhonesOk = true; save(); toast("🎧 Бинауральные ритмы работают только в наушниках: в левое и правое ухо идут разные частоты"); }
+    await RX.start(k, S.rxVol ?? 0.6); breath = -1; keepAwake(true); setUI();
+    RX.sleepAfter(+$("#rxtime").value, () => { keepAwake(false); setUI(); toast("🌙 Таймер: звук плавно выключен"); });
+  });
+  $("#rxvol").oninput = (e) => { S.rxVol = e.target.value / 100; RX.setVolume(S.rxVol); };
+  $("#rxvol").onchange = () => save();
+  $("#rxtime").onchange = (e) => { S.rxTime = +e.target.value; save(); if (RX.mode) RX.sleepAfter(S.rxTime, () => { keepAwake(false); setUI(); }); };
+  $("#rxstop").onclick = async () => { await RX.stop(); keepAwake(false); setUI(); };
+  $("#rxclose").onclick = () => { o.remove(); if (RX.mode) toast("🧘 Звук играет дальше — ☰ → Расслабиться, чтобы выключить"); };
+  setUI();
 }
