@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>VortexGram</title>
+<style>body{background:#0b0f17;color:#cfd8e3;font:20px system-ui;display:grid;place-items:center;height:100vh;margin:0}</style></head>
+<body><div id="t">⏳ Запускаю VortexGram…</div>
+<script>
+// первый запуск программы на ПК: открываю последнюю версию, выпущенную для ПК
+fetch("versions.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json())
+  .then((v) => { const ver = v.channels && v.channels.desktop && v.channels.desktop.version; location.replace(ver ? "releases/" + encodeURIComponent(ver) + "/" : "./"); })
+  .catch(() => location.replace("./"));
+</script></body></html>

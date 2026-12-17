@@ -1,8 +1,13 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.1.0";
-import * as P from "./privacy.js?v=5.1.0";
+import * as V from "./voice.js?v=5.2.0";
+import * as P from "./privacy.js?v=5.2.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.1.0";
+const TG_URL = "./vendor/telegram.js?v=5.2.0";
+// ---------- версии и каналы обновлений ----------
+const APP_VERSION = "5.2.0";
+// корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
+const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
+const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -395,7 +400,7 @@ async function loginScreen() {
 // ---------- запуск ----------
 async function boot() {
   applyLook();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register(ROOT + "sw.js", { scope: ROOT }).catch(() => {});
   if (vaultMeta() || S.pinHash) await lockScreen();
   try {
     if (!S.session || !S.apiId) await loginScreen();
@@ -867,7 +872,7 @@ async function onRaw(u) {
 const IS_DESKTOP = /VortexGramDesktop/.test(navigator.userAgent);
 function notifyOS(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const opts = { body: body.slice(0, 120), icon: "icon-192.png", badge: "icon-192.png", silent: false };
+  const opts = { body: body.slice(0, 120), icon: ROOT + "icon-192.png", badge: ROOT + "icon-192.png", silent: false };
   if (IS_DESKTOP) { try { new Notification(title, opts); } catch { /* */ } return; } // программа для Fedora сама показывает уведомления
   // на iPhone/iPad уведомления показывает только service worker
   navigator.serviceWorker?.ready.then((r) => r.showNotification(title, opts)).catch(() => { try { new Notification(title, opts); } catch { /* */ } });
@@ -991,7 +996,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.1.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1013,7 +1018,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.1.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.2.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1022,7 +1027,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.1.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.2.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1124,7 +1129,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.1.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1793,7 +1798,7 @@ function settingsDialog() {
   return modal("⚙ Настройки", d, [["Готово", true]]).then(() => { const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; save(); toast("Ключ ИИ сохранён"); } });
 }
 async function inviteDialog() {
-  const link = location.origin + location.pathname + (BUILTIN_API.id ? "" : `#api=${S.apiId}.${S.apiHash}`);
+  const link = ROOT + (BUILTIN_API.id ? "" : `#api=${S.apiId}.${S.apiHash}`);
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint" style="margin-bottom:.5em">Отправь эту ссылку другу. Он откроет её и сразу войдёт в свой Telegram по QR-коду или номеру — без api_id и прочего.</div>
     <input readonly value="${esc(link)}" style="font-size:.8em"><div class="hint" style="margin-top:.5em;color:var(--dim)">На iPhone: открыть ссылку в Safari → «Поделиться» → «На экран Домой».</div>`;
@@ -1845,7 +1850,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.1.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.2.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2112,9 +2117,57 @@ function bindUI() {
     ["👥 Аккаунты и боты", settingsDialog],
     ["🔗 Ссылка для друга", inviteDialog],
     ["🔐 Заблокировать сейчас", lockNow],
+    ["⬆️ Обновления", () => checkUpdates(true)],
     ["❓ Помощь", helpDialog],
   ]);
   setInterval(() => { if (!document.hidden) loadChats().catch(() => {}); }, 120000);
+  setTimeout(() => checkUpdates(false), 4000);
+  setInterval(() => { if (!document.hidden) checkUpdates(false); }, 30 * 60 * 1000);
 }
 
 boot().catch((e) => { console.error(e); info("Ошибка", String(e.message || e)); });
+
+
+// ================= система обновлений =================
+// versions.json в корне сайта: для каждого канала — своя версия и список нового.
+// Планшеты/телефоны (mobile) получают обновление первыми; ПК/ноутбуки (desktop) — когда выпущено для них:
+// программа на ПК открывает «замороженную» копию releases/<версия>/, и по кнопке «Обновить» переходит на новую.
+const verNum = (v) => String(v || "0").split(".").map((x) => parseInt(x, 10) || 0);
+const verNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let updShown = "";
+async function fetchVersions() {
+  const r = await fetch(ROOT + "versions.json?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+async function checkUpdates(manual) {
+  let V;
+  try { V = await fetchVersions(); } catch (e) { if (manual) info("⬆️ Обновления", "Не удалось проверить обновления — нет интернета?\n\nТвоя версия: " + APP_VERSION); return; }
+  const ch = V.channels?.[CHANNEL] || {};
+  const newer = ch.version && verNewer(ch.version, APP_VERSION);
+  if (!newer) {
+    if (manual) {
+      const other = V.channels?.[CHANNEL === "desktop" ? "mobile" : "desktop"];
+      info("⬆️ Обновления", `✅ У тебя последняя версия: ${APP_VERSION}\nУстройство: ${CHANNEL === "desktop" ? "💻 ПК / ноутбук" : "📱 планшет / телефон"}` +
+        (CHANNEL === "desktop" && other?.version && verNewer(other.version, APP_VERSION) ? `\n\nНа планшетах уже ${other.version} — для ПК обновление скоро выйдет.` : ""));
+    }
+    return;
+  }
+  if (!manual && updShown === ch.version) return;
+  updShown = ch.version;
+  if (!manual && (PC || GC)) { toast(`⬆️ Доступно обновление ${ch.version} — после звонка: ☰ → Обновления`, 5000); return; }
+  const d = document.createElement("div");
+  const notes = (ch.notes || []).map((n) => `<li>${esc(n)}</li>`).join("");
+  d.innerHTML = `<div style="font-size:1.15em;margin-bottom:.4em">Новая версия <b>${esc(ch.version)}</b> <span class="hint">(у тебя ${APP_VERSION})</span></div>
+    ${notes ? `<div><b>Что нового:</b></div><ul style="margin:.3em 0 .6em 1.1em;padding:0;line-height:1.5">${notes}</ul>` : ""}
+    <div class="hint">Вход, чаты, пароль и настройки сохранятся. Обновление займёт пару секунд.</div>`;
+  const go = await modal("⬆️ Доступно обновление", d, [["Позже", null], ["⬆️ Обновить", true]]);
+  if (go) applyUpdate(ch.version);
+}
+async function applyUpdate(ver) {
+  toast("⬆️ Обновляю…", 8000);
+  try { const reg = await navigator.serviceWorker?.getRegistration(ROOT); await reg?.update(); } catch {}
+  try { const keys = await caches.keys(); await Promise.all(keys.filter((k) => k !== "vg-badge").map((k) => caches.delete(k))); } catch {}
+  if (CHANNEL === "desktop") location.href = ROOT + "releases/" + encodeURIComponent(ver) + "/"; // программа запомнит новую версию
+  else location.reload();
+}

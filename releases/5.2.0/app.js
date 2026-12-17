@@ -1,0 +1,2173 @@
+// VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
+import * as V from "./voice.js?v=5.2.0";
+import * as P from "./privacy.js?v=5.2.0";
+
+const TG_URL = "../../vendor/telegram.js?v=5.2.0";
+// ---------- версии и каналы обновлений ----------
+const APP_VERSION = "5.2.0";
+// корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
+const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
+const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
+// Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
+const BUILTIN_API = { id: "", hash: "" };
+let TG = null; // модуль GramJS
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ================= настройки =================
+const DEF = {
+  apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
+  ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none", videoMask: "none",
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true, spyDetect: false, shield: true,
+  voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
+  rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
+};
+const S = Object.assign({}, DEF, { accounts: [], curAcc: "" }, JSON.parse(localStorage.getItem("vg") || "{}"));
+// ссылка-приглашение: …/vortexgram/#api=123456.abcdef… — данные приложения подставляются сами
+{ const mm = location.hash.match(/api=(\d{3,12})\.([0-9a-f]{32})/i); if (mm) { S.apiId = mm[1]; S.apiHash = mm[2]; localStorage.setItem("vg", JSON.stringify(S)); } }
+if (!S.apiId && BUILTIN_API.id) { S.apiId = BUILTIN_API.id; S.apiHash = BUILTIN_API.hash; }
+var WIPED = false;
+const save = () => { if (WIPED) return; localStorage.setItem("vg", JSON.stringify(typeof plainCopy === "function" ? plainCopy() : S)); if (typeof VK !== "undefined" && VK) saveSecrets(); };
+function applyLook() {
+  document.documentElement.style.setProperty("--fs", S.fontSize + "px");
+  document.body.classList.toggle("contrast", !!S.contrast);
+  $("#ghostbtn").style.opacity = S.ghost ? 1 : 0.35;
+}
+
+// ================= мелочи интерфейса =================
+let toastT;
+function toast(t, ms = 2600) { const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms); }
+
+function modal(title, body, buttons = [["OK", true]]) {
+  return new Promise((done) => {
+    const m = document.createElement("div"); m.className = "modal";
+    const box = document.createElement("div"); box.className = "box";
+    box.innerHTML = `<h2>${esc(title)}</h2>`;
+    if (typeof body === "string") { const d = document.createElement("div"); d.style.whiteSpace = "pre-wrap"; d.textContent = body; box.append(d); } else if (body) box.append(body);
+    const bt = document.createElement("div"); bt.className = "btns";
+    buttons.forEach(([label, val, main]) => { const b = document.createElement("button"); b.textContent = label; if (main || val === true) b.className = "main"; b.onclick = () => { m.remove(); done(val); }; bt.append(b); });
+    box.append(bt); m.append(box);
+    m.onclick = (e) => { if (e.target === m) { m.remove(); done(null); } };
+    document.body.append(m);
+    const inp = box.querySelector("input,textarea"); if (inp) setTimeout(() => inp.focus(), 50);
+  });
+}
+const info = (title, text) => modal(title, text);
+async function ask(title, label, { password = false, value = "", multiline = false } = {}) {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap;margin-bottom:.5em">${esc(label)}</div>`;
+  const inp = document.createElement(multiline ? "textarea" : "input");
+  if (multiline) inp.rows = 5; if (password) inp.type = "password"; inp.value = value; inp.autocomplete = "off";
+  d.append(inp);
+  let resolveEnter;
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !multiline) { e.preventDefault(); resolveEnter?.(); } });
+  const p = modal(title, d, [["Отмена", null], ["OK", true]]);
+  resolveEnter = () => document.querySelector(".modal:last-child .btns .main")?.click();
+  return (await p) ? inp.value : null;
+}
+function popMenu(x, y, items) {
+  document.querySelectorAll(".menu").forEach((m) => m.remove());
+  const m = document.createElement("div"); m.className = "menu";
+  for (const [label, fn] of items) { if (!label) continue; const d = document.createElement("div"); d.textContent = label; d.onclick = () => { m.remove(); fn(); }; m.append(d); }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
+  m.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + "px";
+  setTimeout(() => document.addEventListener("click", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("click", off, true); } }, true), 0);
+}
+function onHold(el, fn) {
+  let t;
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fn(e.clientX, e.clientY); });
+  el.addEventListener("touchstart", (e) => { const tt = e.touches[0]; t = setTimeout(() => fn(tt.clientX, tt.clientY), 550); }, { passive: true });
+  ["touchend", "touchmove", "touchcancel"].forEach((ev) => el.addEventListener(ev, () => clearTimeout(t), { passive: true }));
+}
+const COLORS = ["#e17076", "#7bc862", "#e5ca77", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
+function avaEl(el, title, key, url) {
+  el.style.background = url ? `center/cover url(${url})` : COLORS[Math.abs(hash(key)) % COLORS.length];
+  el.textContent = url ? "" : (title || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+}
+function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+function dayLabel(ts) {
+  const d = new Date(ts * 1000), t = new Date(); const y = new Date(); y.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return "Сегодня"; if (d.toDateString() === y.toDateString()) return "Вчера";
+  return d.toLocaleDateString("ru", { day: "numeric", month: "long", year: d.getFullYear() === t.getFullYear() ? undefined : "numeric" });
+}
+function linkify(t) { return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'); }
+const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (премиум|звезд)|перейди по ссылке|код из смс|код подтверждения|скинь код|данные карты|cvv|срочно переведи|nft за|airdrop)/i;
+
+
+// ================= СЕЙФ: шифрование данных приложения =================
+// Ключ сейфа K (AES-256-GCM, случайный) хранится только в зашифрованном виде:
+//  • паролем (PBKDF2-SHA-256, число раундов подбирается под мощность устройства — на ПК больше);
+//  • кодом восстановления (125 бит случайности);
+//  • биометрией: через Secure Enclave / TPM (WebAuthn PRF), если устройство умеет.
+// Без пароля, кода или биометрии данные не расшифровать: ни переустановка, ни сервисный центр, ни ИИ не помогут.
+var VK = null; // ключ сейфа в памяти, пока приложение разблокировано
+var VAULT_KEY = "vg-vault";
+var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+function vaultMeta() { try { return JSON.parse(localStorage.getItem("vg-vault") || "null"); } catch { return null; } }
+function vaultSet(m) { localStorage.setItem("vg-vault", JSON.stringify(m)); }
+const te = new TextEncoder(), td = new TextDecoder();
+const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+async function aesEnc(key, bytes) { const iv = rnd(12); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes)); const o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return b64u(o); }
+async function aesDec(key, s) { const b = unb64u(s); return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12))); }
+const importAes = (raw, extractable = false) => crypto.subtle.importKey("raw", raw, "AES-GCM", extractable, ["encrypt", "decrypt"]);
+async function kdf(secret, salt, iters) {
+  const base = await crypto.subtle.importKey("raw", te.encode(secret.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  return importAes(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64u(salt), iterations: iters, hash: "SHA-256" }, base, 256));
+}
+async function calibrateIters() {
+  // сколько раундов устройство делает за ~0.8 с; минимум — рекомендация OWASP (600 000), максимум 5 млн
+  const t0 = performance.now(); await kdf("probe", b64u(rnd(16)), 100000); const ms = performance.now() - t0;
+  return Math.max(600000, Math.min(5000000, Math.round(100000 * 800 / Math.max(ms, 1) / 50000) * 50000));
+}
+const RC_ALPH = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // без I, L, O, U — не перепутать
+function newRecoveryCode() { const b = rnd(25); return [...b].map((x) => RC_ALPH[x & 31]).join("").match(/.{5}/g).join("-"); }
+const normCode = (c) => c.toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+
+async function vaultCreate(password) {
+  const raw = rnd(32), K = await importAes(raw, true), iters = await calibrateIters(), code = newRecoveryCode();
+  const m = { v: 1, iters, saltPw: b64u(rnd(16)), saltRc: b64u(rnd(16)), fails: 0 };
+  m.wrapPw = await aesEnc(await kdf(password, m.saltPw, iters), raw);
+  m.wrapRc = await aesEnc(await kdf(normCode(code), m.saltRc, iters), raw);
+  m.check = await aesEnc(K, te.encode("vortexgram-ok"));
+  vaultSet(m); VK = K; raw.fill(0);
+  saveSecrets();
+  return code;
+}
+async function vaultOpenWith(kind, secret) {
+  const m = vaultMeta(); if (!m) return false;
+  try {
+    const raw = kind === "pw" ? await aesDec(await kdf(secret, m.saltPw, m.iters), m.wrapPw)
+      : kind === "rc" ? await aesDec(await kdf(normCode(secret), m.saltRc, m.iters), m.wrapRc)
+      : await aesDec(secret, kind === "prf" ? m.wrapBio : m.wrapDev);
+    const K = await importAes(raw, true); raw.fill(0);
+    if (td.decode(await aesDec(K, m.check)) !== "vortexgram-ok") return false;
+    VK = K; m.fails = 0; vaultSet(m);
+    await loadSecrets();
+    return true;
+  } catch { return false; }
+}
+async function vaultChangePassword(password) {
+  const m = vaultMeta(); if (!m || !VK) return;
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK).catch(() => null) || []);
+  if (!raw.length) return;
+  m.wrapPw = await aesEnc(await kdf(password, m.saltPw, m.iters), raw); raw.fill(0); vaultSet(m);
+}
+// секреты (вход в Telegram и т. п.) лежат только внутри сейфа
+async function saveSecrets() {
+  if (!VK) return;
+  const sec = { S: {}, acc: S.accounts.map((a) => a.session || "") };
+  for (const f of SECRET_FIELDS) if (S[f]) sec.S[f] = S[f];
+  const m = vaultMeta(); if (!m) return;
+  m.data = await aesEnc(VK, te.encode(JSON.stringify(sec))); vaultSet(m);
+}
+async function loadSecrets() {
+  const m = vaultMeta(); if (!m?.data || !VK) return;
+  const sec = JSON.parse(td.decode(await aesDec(VK, m.data)));
+  Object.assign(S, sec.S || {}); (sec.acc || []).forEach((x, i) => { if (S.accounts[i] && x) S.accounts[i].session = x; });
+}
+function plainCopy() { // то, что можно хранить открыто
+  if (!vaultMeta()) return S;
+  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+  const c = { ...S, accounts: S.accounts.map((a) => ({ ...a, session: "" })) };
+  for (const f of SECRET_FIELDS) delete c[f];
+  return c;
+}
+// биометрия, привязанная к сейфу
+async function vaultBioEnroll() {
+  const m = vaultMeta(); if (!m || !VK) throw new Error("сначала задай пароль");
+  const prfSalt = rnd(32);
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: rnd(32), rp: { name: "VortexGram" }, user: { id: rnd(16), name: "VortexGram — сейф", displayName: "VortexGram" },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" },
+    timeout: 60000, attestation: "none", extensions: { prf: { eval: { first: prfSalt } } } } });
+  S.bioId = b64u(cred.rawId); m.prfSalt = b64u(prfSalt);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK));
+  let prf = cred.getClientExtensionResults?.()?.prf;
+  if (prf?.enabled && !prf.results?.first) { // некоторые устройства отдают ключ только при входе
+    const a = await navigator.credentials.get({ publicKey: { challenge: rnd(32), userVerification: "required", allowCredentials: [{ type: "public-key", id: cred.rawId }], extensions: { prf: { eval: { first: prfSalt } } } } });
+    prf = a.getClientExtensionResults?.()?.prf;
+  }
+  if (prf?.results?.first) { m.wrapBio = await aesEnc(await importAes(new Uint8Array(prf.results.first)), raw); delete m.wrapDev; m.bioMode = "prf"; }
+  else { // запасной путь: ключ устройства, который нельзя вынести из браузера
+    const dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await keyStore("put", dk); m.wrapDev = await aesEnc(dk, raw); delete m.wrapBio; m.bioMode = "device";
+  }
+  raw.fill(0); vaultSet(m); save();
+}
+async function vaultBioOpen() {
+  const m = vaultMeta(); if (!m || !S.bioId) return false;
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: rnd(32), userVerification: "required", timeout: 60000,
+    allowCredentials: [{ type: "public-key", id: unb64u(S.bioId), transports: ["internal", "hybrid"] }],
+    ...(m.prfSalt ? { extensions: { prf: { eval: { first: unb64u(m.prfSalt) } } } } : {}) } });
+  const ad = new Uint8Array(a?.response?.authenticatorData || []);
+  if (!a || b64u(a.rawId) !== S.bioId || ad.length <= 32 || !(ad[32] & 0x04)) return false;
+  const prf = a.getClientExtensionResults?.()?.prf?.results?.first;
+  if (m.wrapBio && prf) return vaultOpenWith("prf", await importAes(new Uint8Array(prf)));
+  if (m.wrapDev) { const dk = await keyStore("get"); return dk ? vaultOpenWith("dev", dk) : false; }
+  return false;
+}
+function keyStore(op, key) {
+  return new Promise((ok, bad) => {
+    const r = indexedDB.open("vg-keys", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("k");
+    r.onsuccess = () => { const t = r.result.transaction("k", op === "get" ? "readonly" : "readwrite").objectStore("k");
+      const q = op === "get" ? t.get("dev") : op === "del" ? t.delete("dev") : t.put(key, "dev"); q.onsuccess = () => ok(q.result); q.onerror = () => bad(q.error); };
+    r.onerror = () => bad(r.error);
+  });
+}
+// полное стирание: всё, что VortexGram хранит на этом устройстве
+async function wipeEverything() {
+  WIPED = true; VK = null;
+  try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ }
+  try { for (const d of (await indexedDB.databases?.()) || [{ name: "vortexgram" }, { name: "vg-keys" }]) indexedDB.deleteDatabase(d.name); } catch { /* */ }
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* */ }
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch { /* */ }
+}
+// шифрование сохранённых сообщений (удалённые/изменённые)
+const OPEN_FIELDS = ["k", "chat", "deleted", "date", "id"];
+async function encRec(rec) {
+  if (!VK || !vaultMeta()) return rec;
+  const o = {}, hid = {}; for (const [k, v] of Object.entries(rec)) (OPEN_FIELDS.includes(k) ? o : hid)[k] = v;
+  o.enc = await aesEnc(VK, te.encode(JSON.stringify(hid))); return o;
+}
+async function decRec(rec) {
+  if (!rec?.enc) return rec;
+  if (!VK) return { ...rec, text: "🔒" };
+  try { const { enc, ...o } = rec; return { ...o, ...JSON.parse(td.decode(await aesDec(VK, enc))) }; } catch { return { ...rec, text: "🔒" }; }
+}
+
+// ================= хранилище сообщений (IndexedDB) =================
+let DB;
+function openDB(name = "vortexgram") {
+  return new Promise((ok, bad) => {
+    const r = indexedDB.open(name, 1);
+    r.onupgradeneeded = () => { const s = r.result.createObjectStore("msgs", { keyPath: "k" }); s.createIndex("chat", "chat"); s.createIndex("deleted", "deleted"); };
+    r.onsuccess = () => { DB = r.result; ok(); }; r.onerror = () => bad(r.error);
+  });
+}
+const tx = (mode) => DB.transaction("msgs", mode).objectStore("msgs");
+const idb = (req) => new Promise((ok, bad) => { req.onsuccess = () => ok(req.result); req.onerror = () => bad(req.error); });
+async function dbPut(rec) { const e = await encRec(rec); return idb(tx("readwrite").put(e)); }
+async function dbGet(k) { return decRec(await idb(tx("readonly").get(k))); }
+async function dbChat(chat) { return Promise.all((await idb(tx("readonly").index("chat").getAll(chat))).map(decRec)); }
+async function dbDeleted() { return Promise.all((await idb(tx("readonly").index("deleted").getAll(1))).map(decRec)); }
+async function dbClear() { return idb(tx("readwrite").clear()); }
+
+// ================= Telegram =================
+let client, me, ghostTimer, isBot = false;
+const chats = new Map(); // key -> {key, title, entity, dialog, unread, last, date, isUser, ava}
+let current = null, replyTo = null;
+const nameCache = new Map();
+
+function msgKind(m) {
+  const md = m.media; if (!md) return "";
+  const c = md.className;
+  if (c === "MessageMediaPhoto") return "photo";
+  if (c === "MessageMediaDocument" && md.document) {
+    const at = md.document.attributes || [];
+    if (at.some((a) => a.className === "DocumentAttributeAudio" && a.voice)) return "voice";
+    if (at.some((a) => a.className === "DocumentAttributeVideo" && a.roundMessage)) return "round";
+    if (at.some((a) => a.className === "DocumentAttributeSticker")) return "sticker";
+    if (at.some((a) => a.className === "DocumentAttributeVideo")) return "video";
+    if (at.some((a) => a.className === "DocumentAttributeAudio")) return "audio";
+    return "file";
+  }
+  if (c === "MessageMediaGeo" || c === "MessageMediaGeoLive" || c === "MessageMediaVenue") return "geo";
+  if (c === "MessageMediaContact") return "contact";
+  if (c === "MessageMediaPoll") return "poll";
+  if (c === "MessageMediaWebPage") return "";
+  return "media";
+}
+const KIND_LABEL = { photo: "🖼 Фото", voice: "🎤 Голосовое", round: "⏺ Кружок", sticker: "🙂 Стикер", video: "🎬 Видео", audio: "🎵 Аудио", file: "📎 Файл", geo: "📍 Место", contact: "👤 Контакт", poll: "📊 Опрос", media: "📎 Медиа" };
+function fileName(m) { const a = m.media?.document?.attributes?.find((x) => x.className === "DocumentAttributeFilename"); return a?.fileName || ""; }
+function storeKey(m) { const p = m.peerId; return p && p.className === "PeerChannel" ? `c:${p.channelId}:${m.id}` : `p:${m.id}`; }
+const chatKeyOf = (m) => String(m.chatId);
+
+async function senderName(m) {
+  if (m.out) return "Я";
+  const id = String(m.senderId ?? "");
+  if (nameCache.has(id)) return nameCache.get(id);
+  let n = "";
+  try { const s = m.sender || (await m.getSender()); n = s ? (s.title || [s.firstName, s.lastName].filter(Boolean).join(" ") || s.username || "") : ""; } catch { /* ignore */ }
+  nameCache.set(id, n); return n;
+}
+
+async function remember(m, chat) {
+  if ((!S.saveDeleted && !isBot) || !m || m.className !== "Message") return;
+  const k = storeKey(m), old = await dbGet(k);
+  const rec = { k, chat: chat ?? chatKeyOf(m), id: m.id, text: m.message || "", out: !!m.out, date: m.date, kind: msgKind(m),
+    fname: fileName(m), from: old?.from || (await senderName(m)), deleted: old?.deleted || 0, edits: old?.edits || [] };
+  if (old && old.text !== rec.text && old.text) rec.edits = [...rec.edits, old.text].slice(-10);
+  await dbPut(rec);
+}
+
+async function loadTG() {
+  if (TG) return TG;
+  toast("Загружаю модуль Telegram…", 8000);
+  TG = await import(TG_URL);
+  return TG;
+}
+
+function makeClient() {
+  const { TelegramClient, sessions, extensions } = TG;
+  const opts = { connectionRetries: 5, useWSS: true, deviceModel: "VortexGram Web", systemVersion: navigator.platform || "Web", appVersion: "3.0", langCode: "ru", systemLangCode: "ru" };
+  if (extensions?.PromisedWebSockets) opts.networkSocket = extensions.PromisedWebSockets;
+  return new TelegramClient(new sessions.StringSession(S.session || ""), Number(S.apiId), S.apiHash, opts);
+}
+
+// ---------- вход ----------
+function b64url(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+
+async function drawQR(el, text) {
+  const q = TG.qrcode(0, "M"); q.addData(text); q.make();
+  const n = q.getModuleCount(), c = document.createElement("canvas"), px = 10; c.width = c.height = n * px;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(k * px, r * px, px, px);
+  c.style.width = c.style.height = "100%"; el.replaceChildren(c);
+}
+
+async function loginScreen() {
+  const L = $("#login"); L.classList.remove("hidden");
+  if (!S.apiId || !S.apiHash) {
+    L.innerHTML = `<div class="card"><div class="logo">VortexGram</div>
+      <div>Открой VortexGram по <b>ссылке-приглашению</b> от друга — тогда ничего вводить не надо.<br><br>Или впиши свои <b>api_id</b> и <b>api_hash</b> с сайта <b>my.telegram.org</b> → API development tools.</div>
+      <input id="ainv" placeholder="или вставь сюда ссылку-приглашение" autocomplete="off">
+      <input id="aid" inputmode="numeric" placeholder="api_id (цифры)"><input id="ahash" placeholder="api_hash (32 символа)" autocomplete="off">
+      <button class="main" id="asave">Дальше</button>
+      <div class="hint" style="color:var(--dim);font-size:.8em">Они хранятся только на этом устройстве.</div></div>`;
+    await new Promise((ok) => ($("#asave").onclick = () => {
+      const inv = ($("#ainv").value.match(/api=(\d{3,12})\.([0-9a-f]{32})/i) || []);
+      const id = inv[1] || $("#aid").value.trim(), h = inv[2] || $("#ahash").value.trim();
+      if (!/^\d{3,12}$/.test(id) || !/^[0-9a-f]{32}$/i.test(h)) return toast("Проверь: api_id — цифры, api_hash — 32 символа");
+      S.apiId = id; S.apiHash = h; save(); ok();
+    }));
+  }
+  L.innerHTML = `<div class="card"><div class="logo">VortexGram</div>
+    <div id="qr"></div>
+    <div>На телефоне: <b>Telegram → Настройки → Устройства → Подключить устройство</b> и наведи камеру на квадрат.</div>
+    <div class="hint" style="color:var(--dim);font-size:.85em">QR сам обновляется — не спеши.</div>
+    <button id="byphone">Войти по номеру телефона</button>
+    <button id="bybot">🤖 Войти как бот (токен от @BotFather)</button>
+    ${S.accounts.length ? '<button id="backacc" class="flat">← Вернуться к своим аккаунтам</button>' : ""}
+    <button id="resetapi" class="flat" style="font-size:.8em;color:var(--dim)">Сменить api_id / api_hash</button></div>`;
+  $("#resetapi").onclick = () => { S.apiId = S.apiHash = ""; save(); location.reload(); };
+  if ($("#backacc")) $("#backacc").onclick = () => { const a = S.accounts[0]; S.session = a.session; S.curAcc = a.id; save(); location.reload(); };
+  await loadTG();
+  client = makeClient();
+  await client.connect();
+  let mode = "qr";
+  $("#byphone").onclick = () => { mode = "phone"; location.hash = "phone"; location.reload(); };
+  $("#bybot").onclick = () => { location.hash = "bot"; location.reload(); };
+  if (location.hash === "#phone") mode = "phone";
+  if (location.hash === "#bot") mode = "bot";
+  if (mode === "bot") {
+    history.replaceState(null, "", location.pathname);
+    ["#qr", "#byphone", "#bybot"].forEach((x) => $(x)?.classList.add("hidden"));
+    await client.start({
+      botAuthToken: async () => {
+        const t = ((await ask("Вход как бот", "Токен бота из @BotFather.\nВыглядит так: 123456789:AAH…\nНикому его не показывай.", { password: true })) || "").trim();
+        if (!/^\d{5,15}:[\w-]{30,}$/.test(t)) { await info("Не похоже на токен", "Токен выглядит как 123456789:AAH… — скопируй его целиком из @BotFather."); location.reload(); }
+        return t;
+      },
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return true; },
+    });
+  } else if (mode === "phone") {
+    history.replaceState(null, "", location.pathname);
+    $("#qr").classList.add("hidden"); $("#byphone").classList.add("hidden");
+    await client.start({
+      phoneNumber: async () => ((await ask("Вход", "Номер телефона в формате +380…")) || "").replace(/[^\d+]/g, ""),
+      phoneCode: async () => ((await ask("Код", "Код из Telegram — САМЫЙ ПОСЛЕДНИЙ (5 цифр).\nНикому его не пересылай.")) || "").replace(/\D/g, ""),
+      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return /FLOOD|expired|cancel/i.test(String(e.message || e)); },
+    });
+  } else {
+    await client.signInUserWithQrCode({ apiId: Number(S.apiId), apiHash: S.apiHash }, {
+      qrCode: async (code) => { await drawQR($("#qr"), "tg://login?token=" + b64url(code.token)); },
+      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
+      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return true; },
+    });
+  }
+  S.session = client.session.save(); save();
+  L.classList.add("hidden");
+}
+
+// ---------- запуск ----------
+async function boot() {
+  applyLook();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register(ROOT + "sw.js", { scope: ROOT }).catch(() => {});
+  if (vaultMeta() || S.pinHash) await lockScreen();
+  try {
+    if (!S.session || !S.apiId) await loginScreen();
+    else {
+      await loadTG(); client = makeClient(); await client.connect();
+      if (!(await client.checkAuthorization())) { S.session = ""; save(); return location.reload(); }
+    }
+  } catch (e) {
+    console.error(e);
+    return info("Не получилось подключиться", String(e.message || e) + "\n\nПроверь интернет и обнови страницу.");
+  }
+  me = await client.getMe();
+  isBot = !!me.bot;
+  { // учёт аккаунтов (свой, ещё один, боты)
+    const id = String(me.id), first = !S.accounts.length;
+    const acc = S.accounts.find((a) => a.id === id) || (S.accounts.push({ id, db: first ? "vortexgram" : "vortexgram-" + id }), S.accounts[S.accounts.length - 1]);
+    Object.assign(acc, { name: (isBot ? "🤖 " : "") + ([me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || id), user: me.username || "", bot: isBot, session: S.session });
+    S.curAcc = id; save();
+    await openDB(acc.db);
+  }
+  if (isBot) { // бот сам себе не пишет в обновлениях — запоминаю то, что он отправил
+    for (const fn of ["sendMessage", "sendFile"]) {
+      const orig = client[fn].bind(client);
+      client[fn] = async (...a) => { const r = await orig(...a); try { for (const m of [].concat(r || [])) await remember(m, chatKeyOf(m)); } catch { /* */ } return r; };
+    }
+  }
+  $("#app").classList.remove("hidden");
+  bindUI();
+  client.addEventHandler(onNew, new TG.events.NewMessage({}));
+  client.addEventHandler(onRaw, new TG.events.Raw({}));
+  if (!isBot) setGhost(S.ghost, true);
+  await loadChats();
+  clearBadge(); openChatFromHash();
+  if (S.push) enablePush(false);
+  if (isBot && !chats.size) info("🤖 Ты вошёл как бот", "Боты в Telegram не видят старые чаты и не могут писать первыми.\n\nЧаты появятся здесь, когда кто-то напишет твоему боту (или добавит его в группу). После этого ты сможешь отвечать от его имени.");
+  toast(`✅ Вошёл как ${me.firstName || me.username || ""}`);
+}
+
+const botPeers = () => JSON.parse(localStorage.getItem("vg-bot-" + me.id) || "{}");
+function rememberBotPeer(key, ent) {
+  if (!isBot || !ent) return;
+  const all = botPeers(), A = ent.className;
+  all[key] = { t: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || ent.username || "Чат", k: A, id: String(ent.id), h: ent.accessHash != null ? String(ent.accessHash) : "", d: all[key]?.d || 0 };
+  localStorage.setItem("vg-bot-" + me.id, JSON.stringify(all));
+}
+function botEntity(p) {
+  const A = TG.Api;
+  if (p.k === "User") return new A.InputPeerUser({ userId: p.id, accessHash: p.h || "0" });
+  if (p.k === "Channel") return new A.InputPeerChannel({ channelId: p.id, accessHash: p.h || "0" });
+  return new A.InputPeerChat({ chatId: p.id });
+}
+async function loadChats() {
+  if (isBot) {
+    for (const [key, p] of Object.entries(botPeers())) {
+      if (chats.has(key)) continue;
+      const recs = await dbChat(key); const last = recs.sort((a, b) => b.date - a.date)[0];
+      chats.set(key, { key, title: p.t, entity: botEntity(p), unread: 0, pinned: false, last: last ? last.text || KIND_LABEL[last.kind] || "" : "", lastOut: last?.out, date: last?.date || 0, isUser: p.k === "User" });
+    }
+    renderChats(); return;
+  }
+  const dialogs = await client.getDialogs({ limit: 150 });
+  for (const d of dialogs) {
+    const key = String(d.id);
+    const c = chats.get(key) || { key };
+    Object.assign(c, { title: d.title || d.name || "Без имени", entity: d.entity, unread: d.unreadCount || 0, pinned: d.pinned,
+      last: d.message ? (d.message.message || KIND_LABEL[msgKind(d.message)] || "") : "", lastOut: d.message?.out, date: d.date || d.message?.date || 0, isUser: d.isUser });
+    chats.set(key, c);
+  }
+  renderChats();
+  for (const c of chats.values()) { if (c.ava === undefined) { c.ava = null; loadAva(c); await sleep(40); } }
+}
+async function loadAva(c) {
+  if (isBot && c.entity?.className?.startsWith("InputPeer")) return;
+  try { const b = await client.downloadProfilePhoto(c.entity, { isBig: false }); if (b && b.length) { c.ava = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); renderChats(); if (current === c) avaEl($("#cava"), c.title, c.key, c.ava); } } catch { /* нет фото */ }
+}
+
+let renderQueued = false;
+function renderChats() {
+  if (renderQueued) return; renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    const q = $("#search").value.trim().toLowerCase();
+    const list = [...chats.values()].filter((c) => !S.hidden.includes(c.key) || q === "#скрытые")
+      .filter((c) => !q || q === "#скрытые" || c.title.toLowerCase().includes(q))
+      .sort((a, b) => (b.pinned - a.pinned) || (b.date - a.date));
+    const box = $("#chats"); box.replaceChildren();
+    for (const c of list) {
+      const d = document.createElement("div"); d.className = "chat" + (current === c ? " active" : "");
+      d.innerHTML = `<div class="ava"></div><div class="mid"><div class="t">${c.pinned ? "📌 " : ""}${esc(c.title)}</div><div class="l">${c.lastOut ? "Вы: " : ""}${esc(c.last).slice(0, 80)}</div></div>
+        <div class="r">${c.date ? fmtTime(c.date) : ""}${c.unread ? `<br><span class="badge">${c.unread}</span>` : ""}</div>`;
+      avaEl(d.querySelector(".ava"), c.title, c.key, c.ava);
+      d.onclick = () => openChat(c);
+      onHold(d, (x, y) => popMenu(x, y, [
+        [S.hidden.includes(c.key) ? "👁 Показать чат" : "🙈 Скрыть чат", () => { S.hidden = S.hidden.includes(c.key) ? S.hidden.filter((k) => k !== c.key) : [...S.hidden, c.key]; save(); renderChats(); toast("Скрытые чаты: напиши #скрытые в поиске"); }],
+        ["✔ Прочитать (даже в режиме призрака)", () => markRead(c, true)],
+      ]));
+      box.append(d);
+    }
+  });
+}
+
+// ---------- чат ----------
+async function openChat(c) {
+  current = c; replyTo = null; $("#replybar").classList.add("hidden");
+  document.body.classList.add("inchat");
+  ["#chathead", "#msgs", "#inputbar"].forEach((s) => $(s).classList.remove("hidden")); $("#emptychat").classList.add("hidden");
+  $("#ctitle").textContent = c.title; $("#csub").textContent = "загрузка…"; avaEl($("#cava"), c.title, c.key, c.ava);
+  renderChats();
+  $("#msgs").innerHTML = "";
+  let list = [];
+  if (!isBot) { try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = "ошибка: " + e.message; return; } }
+  if (current !== c) return;
+  for (const m of list) await remember(m, c.key);
+  await renderMessages(c, list);
+  $("#csub").textContent = isBot ? "🤖 ты пишешь от имени бота" : c.isUser ? (S.ghost ? "👻 ты невидимка" : "") : "";
+  if (!S.noRead && !S.ghost) markRead(c);
+}
+async function markRead(c, force = false) {
+  if (isBot) return;
+  if (!force && (S.noRead || S.ghost)) return;
+  try { await client.markAsRead(c.entity); c.unread = 0; renderChats(); if (force) toast("Прочитано"); } catch { /* ignore */ }
+}
+
+async function renderMessages(c, list) {
+  const server = list.filter((m) => m.className === "Message").map((m) => ({ m, id: m.id, date: m.date }));
+  const ids = new Set(server.map((x) => x.id));
+  let extra = [];
+  if (isBot) extra = (await dbChat(c.key)).slice(-200).map((r) => ({ r: { ...r, deleted: 0 }, id: r.id, date: r.date, rr: r }));
+  else if (S.saveDeleted) extra = (await dbChat(c.key)).filter((r) => r.deleted && !ids.has(r.id) && server.length && r.date >= server[server.length - 1].date).map((r) => ({ r, id: r.id, date: r.date }));
+  const all = [...server, ...extra].sort((a, b) => a.date - b.date || a.id - b.id);
+  const box = $("#msgs"); box.replaceChildren();
+  let lastDay = "";
+  for (const it of all) {
+    const dl = dayLabel(it.date); if (dl !== lastDay) { lastDay = dl; const d = document.createElement("div"); d.className = "day"; d.innerHTML = `<span>${esc(dl)}</span>`; box.append(d); }
+    box.append(await bubble(c, it.m, it.r || (it.m ? await dbGet(storeKey(it.m)) : null)));
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function bubble(c, m, rec) {
+  const out = m ? m.out : rec.out, text = m ? m.message || "" : rec.text, date = m ? m.date : rec.date, kind = m ? msgKind(m) : rec.kind;
+  const row = document.createElement("div"); row.className = "row" + (out ? " out" : ""); row.dataset.id = m ? m.id : rec.id;
+  const b = document.createElement("div"); b.className = "bub" + (rec?.deleted ? " deleted" : "");
+  let html = "";
+  if (!out && !c.isUser) html += `<div class="from">${esc(m ? await senderName(m) : rec.from)}</div>`;
+  if (m?.replyTo?.replyToMsgId) { const q = await dbGet(m.peerId?.className === "PeerChannel" ? `c:${m.peerId.channelId}:${m.replyTo.replyToMsgId}` : `p:${m.replyTo.replyToMsgId}`); html += `<div class="quote">${esc(q ? (q.text || KIND_LABEL[q.kind] || "") : "ответ на сообщение").slice(0, 90)}</div>`; }
+  for (const e of rec?.edits || []) html += `<div class="was">было: ${esc(e)}</div>`;
+  if (kind) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
+  if (text) html += `<div class="txt">${linkify(text)}</div>`;
+  if (!out && SUSPICIOUS.test(text)) html += `<div style="color:var(--red);font-size:.8em">⚠ Похоже на мошенничество — не переходи по ссылкам и не давай коды!</div>`;
+  html += `<div class="meta">${rec?.deleted ? "🗑 удалено · " : ""}${rec?.edits?.length ? "изменено · " : ""}${fmtTime(date)}</div>`;
+  b.innerHTML = html;
+  const dl = b.querySelector("[data-dl]");
+  if (dl) dl.onclick = () => openMedia(m, kind, b, dl);
+  if (m && kind === "photo") openMedia(m, kind, b, dl, true);
+  onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
+  row.append(b); return row;
+}
+
+const mediaCache = new Map();
+async function openMedia(m, kind, b, btn, auto = false) {
+  try {
+    if (btn) btn.textContent = "…";
+    let url = mediaCache.get(storeKey(m));
+    if (!url) {
+      const size = Number(m.media?.document?.size ?? 0);
+      if (auto && size > 3e6) { if (btn) btn.textContent = "Открыть"; return; }
+      const buf = await client.downloadMedia(m, {});
+      const mime = kind === "photo" ? "image/jpeg" : m.media?.document?.mimeType || "application/octet-stream";
+      url = URL.createObjectURL(new Blob([buf], { type: mime })); mediaCache.set(storeKey(m), url);
+    }
+    if (kind === "photo") { const img = document.createElement("img"); img.src = url; img.onclick = () => window.open(url); b.querySelector(".media")?.replaceWith(img); }
+    else if (kind === "voice" || kind === "audio") { const a = document.createElement("audio"); a.controls = true; a.src = url; a.style.width = "100%"; b.querySelector(".media")?.replaceWith(a); a.play().catch(() => {}); }
+    else if (kind === "video" || kind === "round") { const v = document.createElement("video"); v.controls = true; v.playsInline = true; v.src = url; v.style.maxWidth = "100%"; if (kind === "round") v.style.borderRadius = "50%"; b.querySelector(".media")?.replaceWith(v); }
+    else { const a = document.createElement("a"); a.href = url; a.download = fileName(m) || "file"; a.textContent = "💾 Сохранить " + (fileName(m) || "файл"); b.querySelector(".media")?.replaceWith(a); }
+  } catch (e) { if (btn) btn.textContent = "Ошибка"; console.error(e); }
+}
+
+function msgMenu(x, y, c, m, text, rec) {
+  popMenu(x, y, [
+    m && ["↩ Ответить", () => { replyTo = m.id; $("#replytext").textContent = "Ответ: " + (text || "медиа").slice(0, 60); $("#replybar").classList.remove("hidden"); $("#input").focus(); }],
+    text && ["📋 Копировать", () => navigator.clipboard.writeText(text).then(() => toast("Скопировано"))],
+    text && ["🔊 Прочитать вслух", () => speak(text)],
+    text && ["🌐 Перевести (ИИ)", () => aiDo("Переведи на русский язык. Только перевод.", text, "Перевод")],
+    text && !m?.out && ["🛡 Проверить на мошенничество (ИИ)", () => aiDo("Это сообщение мошенническое? Ответь коротко: да/нет/возможно и почему, 2-3 предложения.", text, "Проверка")],
+    m && ["⭐ В Избранное", () => client.forwardMessages("me", { messages: [m.id], fromPeer: c.entity }).then(() => toast("Сохранено в Избранное"))],
+    m && m.out && ["🗑 Удалить у всех", async () => { if (await modal("Удалить?", "Сообщение удалится у всех.", [["Нет", false], ["Удалить", true]])) { await client.deleteMessages(c.entity, [m.id], { revoke: true }); openChat(c); } }],
+  ]);
+}
+
+function speak(t) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = /[a-z]/i.test(t) && !/[а-яіїє]/i.test(t) ? "en-US" : "ru-RU"; speechSynthesis.speak(u); }
+
+// ---------- отправка ----------
+async function sendText() {
+  const inp = $("#input"), t = inp.value.trim(); if (!t || !current) return;
+  if (t.startsWith("/") && (await command(t))) { inp.value = ""; autosize(); return; }
+  if (S.geoWarn && P.textLeaks(t) && !(await modal("📍 Осторожно", "В сообщении есть координаты или ссылка на карту — по ним видно место. Точно отправить?", [["Отмена", false], ["Отправить", true]]))) return;
+  inp.value = ""; autosize();
+  try {
+    await client.sendMessage(current.entity, { message: t, replyTo: replyTo || undefined, silent: S.silent, linkPreview: !S.noPreview });
+    replyTo = null; $("#replybar").classList.add("hidden"); openChat(current);
+  } catch (e) { toast("Не отправилось: " + e.message); inp.value = t; }
+}
+async function command(t) {
+  const [cmd, ...rest] = t.split(" "); const arg = rest.join(" ");
+  if (cmd === "/help") { info("Команды", "/sum — ИИ-пересказ чата\n/tr текст — перевести\n/say текст — прочитать вслух\n/ghost — режим призрака вкл/выкл\n/lock — заблокировать\n/burn 30 текст — сообщение удалится через 30 сек"); return true; }
+  if (cmd === "/sum") { summarize(); return true; }
+  if (cmd === "/tr") { aiDo("Переведи. Если текст русский — на английский, иначе на русский. Только перевод.", arg, "Перевод"); return true; }
+  if (cmd === "/say") { speak(arg); return true; }
+  if (cmd === "/ghost") { setGhost(!S.ghost); return true; }
+  if (cmd === "/lock") { lockNow(); return true; }
+  if (cmd === "/burn") {
+    const sec = parseInt(rest[0]) || 30, txt = rest.slice(1).join(" "); if (!txt) return true;
+    const m = await client.sendMessage(current.entity, { message: txt }); const c = current;
+    toast(`🔥 Удалится через ${sec} сек`); setTimeout(() => client.deleteMessages(c.entity, [m.id], { revoke: true }).then(() => current === c && openChat(c)), sec * 1000);
+    openChat(c); return true;
+  }
+  return false;
+}
+async function tgFile(f) { return new TG.CustomFile(f.name, f.size, "", TG.Buffer.from(await f.arrayBuffer())); }
+async function sendFiles(files) {
+  const c = current, removed = new Set();
+  for (let f of files) {
+    toast("🧹 Проверяю и отправляю " + f.name + "…", 15000);
+    if (S.stripMeta) { const r = await P.cleanFile(f); if (!r.untouched) { r.leaks.forEach((l) => removed.add(l)); removed.add("name"); } f = r.file; }
+    try { await client.sendFile(c.entity, { file: await tgFile(f), caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
+    catch (e) { toast("Ошибка: " + e.message); }
+  }
+  if (S.stripMeta && removed.size) {
+    removed.delete("hidden");
+    const list = [...removed].map((k) => P.LEAK_LABEL[k]).filter(Boolean);
+    toast("🧹 Вырезано перед отправкой: " + (list.length ? list.join(", ") : "скрытые данные"), 6000);
+  }
+  if (current === c) openChat(c);
+}
+
+// ---------- геолокация с маскировкой ----------
+function myPosition() {
+  return new Promise((ok, bad) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok([p.coords.latitude, p.coords.longitude]), bad, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }) : bad(new Error("нет геолокации")));
+}
+async function locationDialog() {
+  if (!current) return;
+  const c = current;
+  if (!S.geoSecret) { S.geoSecret = crypto.randomUUID(); save(); }
+  const opts = [["exact", "📍 Точно (без маскировки)", 0], ["near", "🌫 Примерно — ~1–3 км от тебя", 2], ["district", "🏙 Район — ~3–8 км от тебя", 6],
+    ["city", "🗺 Только город — ~8–28 км от тебя", 20], ["fake", "🎭 Другой город или страна", -1], ["custom", "📌 Своя точка (координаты)", -2]];
+  const mode0 = S.geoMode || "near", country0 = S.geoCountry || "Польща";
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint">Точка «прилипает» к зоне и сдвигается одинаково для этого чата — поэтому настоящее место не вычислить, даже если отправлять много раз.</div>` +
+    opts.map(([k, l]) => `<label class="ck"><input type="radio" name="geo" value="${k}" ${k === mode0 ? "checked" : ""}><span>${l}</span></label>`).join("") +
+    `<div class="field" style="display:flex;gap:.5em;flex-wrap:wrap"><select id="gcountry" style="flex:1;min-width:10em">${Object.keys(P.PLACES).map((k) => `<option ${k === country0 ? "selected" : ""}>${k}</option>`).join("")}</select><select id="gcity" style="flex:1;min-width:10em"></select></div>
+     <input id="gcustom" placeholder="Например: 48.8584, 2.2945 (можно вставить из Google Maps)">`;
+  const radio = (k) => (d.querySelector(`input[value=${k}]`).checked = true);
+  const fillCities = () => { const cs = Object.keys(P.PLACES[d.querySelector("#gcountry").value]); d.querySelector("#gcity").innerHTML = cs.map((x) => `<option ${x === S.geoCity ? "selected" : ""}>${x}</option>`).join(""); };
+  fillCities();
+  d.querySelector("#gcountry").onchange = () => { fillCities(); radio("fake"); };
+  d.querySelector("#gcity").onchange = () => radio("fake");
+  d.querySelector("#gcity").onfocus = () => radio("fake");
+  d.querySelector("#gcountry").onfocus = () => radio("fake");
+  d.querySelector("#gcustom").oninput = () => radio("custom");
+  if (!(await modal("Отправить геолокацию", d, [["Отмена", null], ["Дальше", true]]))) return;
+  const mode = d.querySelector("input[name=geo]:checked").value, km = opts.find((o) => o[0] === mode)[2];
+  S.geoMode = mode; S.geoCountry = d.querySelector("#gcountry").value; S.geoCity = d.querySelector("#gcity").value; save();
+  let real = null, point, label;
+  try {
+    if (mode === "custom") { point = P.parseCoords(d.querySelector("#gcustom").value); if (!point) return info("Геолокация", "Не понял координаты. Пример: 48.8584, 2.2945"); label = "своя точка"; }
+    else if (mode !== "fake") {
+      toast("Определяю место…", 15000);
+      real = await myPosition();
+      $("#toast").classList.add("hidden");
+      point = km ? P.maskStable(real[0], real[1], km, S.geoSecret, c.key) : real;
+      label = opts.find((o) => o[0] === mode)[1];
+    }
+    for (;;) {
+      if (mode === "fake") { const pl = P.findPlace(S.geoCity); point = P.pointInCity(pl); label = `${pl.city}, ${pl.country}`; }
+      const dist = real ? P.distanceKm(real, point) : null;
+      const txt = `Будет отправлено: ${label}\nКоординаты: ${point[0]}, ${point[1]}` + (dist !== null && mode !== "exact" ? `\nОт настоящего места: ~${dist < 1 ? Math.round(dist * 1000) + " м" : dist.toFixed(1) + " км"}` : "");
+      const btns = mode === "fake" ? [["Отмена", null], ["🔄 Другая точка", "again"], ["Отправить", true]] : [["Отмена", null], ["Отправить", true]];
+      const ans = await modal("Проверка перед отправкой", txt, btns);
+      if (ans === "again") continue;
+      if (!ans) return;
+      break;
+    }
+    await client.invoke(new TG.Api.messages.SendMedia({ peer: c.entity, message: "", silent: S.silent,
+      media: new TG.Api.InputMediaGeoPoint({ geoPoint: new TG.Api.InputGeoPoint({ lat: point[0], long: point[1] }) }) }));
+    toast(mode === "exact" ? "📍 Отправлено точное место" : "🎭 Отправлено замаскированное место");
+    if (current === c) openChat(c);
+  } catch (e) { info("Геолокация", "Не получилось: " + (e.message || e) + "\n\nЕсли iPad не дал доступ: Настройки → Конфиденциальность → Службы геолокации → Safari / VortexGram. Или выбери «Другой город»."); }
+}
+
+let typingAt = 0;
+function onTyping() {
+  autosize();
+  if (S.noTyping || S.ghost || !current || Date.now() - typingAt < 5000) return;
+  typingAt = Date.now();
+  client.invoke(new TG.Api.messages.SetTyping({ peer: current.entity, action: new TG.Api.SendMessageTypingAction() })).catch(() => {});
+}
+function autosize() { const i = $("#input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 200) + "px"; }
+
+// ---------- голосовые с эффектом ----------
+let rec = null;
+async function toggleRecord() {
+  if (!current) return;
+  if (rec) return stopRecord(true);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { return info("Микрофон", "Разреши доступ к микрофону: Настройки iPad → Safari → Микрофон → Разрешить (или нажми «Разрешить» в окне браузера)."); }
+  const mr = new MediaRecorder(stream), chunks = [];
+  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec = { mr, chunks, stream, t0: Date.now(), chat: current };
+  rec.timer = setInterval(() => { const s = Math.floor((Date.now() - rec.t0) / 1000); $("#rectime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 300);
+  mr.start(250);
+  $("#input").classList.add("hidden"); $("#recbar").classList.remove("hidden"); $("#recvoice").textContent = "голос: " + S.voicePreset; $("#mic").textContent = "⏹";
+}
+async function stopRecord(send) {
+  const r = rec; rec = null; clearInterval(r.timer);
+  $("#input").classList.remove("hidden"); $("#recbar").classList.add("hidden"); $("#mic").textContent = "🎙";
+  const done = new Promise((ok) => (r.mr.onstop = ok)); r.mr.stop(); await done; r.stream.getTracks().forEach((t) => t.stop());
+  if (!send) return toast("Запись отменена");
+  const blob = new Blob(r.chunks, { type: r.mr.mimeType });
+  toast("🎭 Накладываю эффект…", 10000);
+  try {
+    const raw = await V.decodeToMono(blob);
+    if (raw.length < V.SR / 2) return toast("Слишком короткое");
+    const out = V.processVoice(raw, voiceParams());
+    const duration = Math.round(out.length / V.SR);
+    let file, voiceNote = true;
+    try { file = new File([await V.encodeOggOpus(out)], "voice.ogg", { type: "audio/ogg" }); }
+    catch { file = new File([V.encodeWav(out)], "voice.wav", { type: "audio/wav" }); voiceNote = false; }
+    const attributes = voiceNote ? [new TG.Api.DocumentAttributeAudio({ voice: true, duration })] : undefined;
+    await client.sendFile(r.chat.entity, { file: await tgFile(file), voiceNote, attributes, silent: S.silent });
+    toast(voiceNote ? "✅ Голосовое отправлено" : "✅ Отправлено как аудиофайл (браузер не умеет Opus)");
+    if (current === r.chat) openChat(r.chat);
+  } catch (e) { console.error(e); info("Не отправилось", String(e.message || e)); }
+}
+function voiceParams(name = S.voicePreset) {
+  if (name === "⚙ Свои настройки") return { ...V.DEFAULT, ...S.voiceCustom };
+  if (name.startsWith("★ ")) return { ...V.DEFAULT, ...(S.userVoices[name.slice(2)] || {}) };
+  return { ...V.DEFAULT, ...(V.PRESETS[name] || {}) };
+}
+
+async function voiceDialog() {
+  const d = document.createElement("div");
+  const names = [...Object.keys(V.PRESETS), ...Object.keys(S.userVoices).map((k) => "★ " + k), "⚙ Свои настройки"];
+  d.innerHTML = `<div class="hint">Голосовые из VortexGram (кнопка 🎙) уходят с этим голосом. Звонки в браузере менять нельзя — для звонков используй VortexVoice на Fedora.</div>
+    <div class="list" id="vl" style="max-height:30vh;overflow:auto;margin:.6em 0;background:var(--bg);border-radius:12px;padding:.3em"></div>
+    <div id="vs"></div>
+    <div style="display:flex;gap:.5em;flex-wrap:wrap;margin-top:.6em"><button id="vtest">🎧 Проверить (запись 4 сек)</button><button id="vsave">💾 Сохранить как мой голос</button></div>`;
+  const vl = d.querySelector("#vl"), vs = d.querySelector("#vs");
+  const SL = [["pitch", "Высота (полутоны)", -12, 12], ["robot", "Робот", 0, 100], ["ring", "Металл", 0, 100], ["dist", "Хрип", 0, 100], ["echo", "Эхо", 0, 100], ["reverb", "Зал", 0, 100], ["vibrato", "Дрожание", 0, 100], ["wobble", "Покачивание", 0, 100], ["gain", "Громкость", 20, 200]];
+  const drawList = () => { vl.replaceChildren(...names.map((n) => { const it = document.createElement("div"); it.className = "it" + (n === S.voicePreset ? " sel" : ""); it.textContent = n; it.onclick = () => { S.voicePreset = n; save(); drawList(); drawSliders(); }; return it; })); };
+  const drawSliders = () => {
+    const p = voiceParams(); vs.replaceChildren();
+    for (const [k, label, lo, hi] of SL) {
+      const w = document.createElement("div"); w.className = "field"; w.innerHTML = `<div>${label}: <b>${p[k]}</b></div><input type="range" min="${lo}" max="${hi}" value="${p[k]}">`;
+      const r = w.querySelector("input"); r.oninput = () => { w.querySelector("b").textContent = r.value; S.voiceCustom = { ...voiceParams(), [k]: Number(r.value) }; if (S.voicePreset !== "⚙ Свои настройки") { S.voicePreset = "⚙ Свои настройки"; drawList(); } save(); };
+      vs.append(w);
+    }
+    const sel = document.createElement("select"); sel.innerHTML = V.BANDS.map((b) => `<option ${b === p.band ? "selected" : ""}>${b}</option>`).join("");
+    sel.onchange = () => { S.voiceCustom = { ...voiceParams(), band: sel.value }; S.voicePreset = "⚙ Свои настройки"; save(); drawList(); };
+    const w = document.createElement("div"); w.className = "field"; w.append("Фильтр: ", sel); vs.append(w);
+  };
+  drawList(); drawSliders();
+  d.querySelector("#vtest").onclick = async (ev) => {
+    const btn = ev.target; let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast("Нет доступа к микрофону"); }
+    const mr = new MediaRecorder(stream), ch = []; mr.ondataavailable = (e) => ch.push(e.data); mr.start();
+    btn.textContent = "🔴 Говори…"; await sleep(4000);
+    const stop = new Promise((ok) => (mr.onstop = ok)); mr.stop(); await stop; stream.getTracks().forEach((t) => t.stop());
+    btn.textContent = "🎭 Обработка…";
+    const out = V.processVoice(await V.decodeToMono(new Blob(ch, { type: mr.mimeType })), voiceParams());
+    const a = new Audio(URL.createObjectURL(V.encodeWav(out))); a.play(); btn.textContent = "🎧 Проверить (запись 4 сек)";
+  };
+  d.querySelector("#vsave").onclick = async () => { const n = await ask("Мой голос", "Название:"); if (n) { S.userVoices[n] = voiceParams(); S.voicePreset = "★ " + n; names.splice(names.length - 1, 0, "★ " + n); save(); drawList(); toast("Сохранено"); } };
+  await modal("🎭 Изменение голоса", d, [["Готово", true]]);
+}
+
+// ---------- события ----------
+const lastAuto = new Map();
+// «Бессмыслица»: набор букв, одна буква, «ыыыы», слова без гласных, «фывапр»/«asdf»
+const OK_SHORT = new Set("а и я в с к у о не да нет ну ок ок, ага угу ты мы вы он она то так же ли бы хм ок ok no yes hi yo ну. ок. да. неа ой ай эй ау лол кек хах ха і й є так ні та на по до за от из ку го ща мб пж спс плз хай ыы".split(" "));
+const ROWS = ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю", "qwertyuiop", "asdfghjkl", "zxcvbnm", "йцукенгшщзхї", "фівапролджє"];
+function isGibberish(text) {
+  const t = text.toLowerCase().trim(); if (!t || /https?:/.test(t)) return false;
+  if (/^[\d\s.,!?+\-*/=)(]+$/.test(t)) return true; // только цифры и знаки
+  const words = t.match(/[a-zа-яёіїєґ]+/gi) || []; if (!words.length) return /^[^\w\s]{1,3}$/.test(t) === false && t.length <= 3;
+  const bad = (w) => {
+    if (OK_SHORT.has(w)) return false;
+    if (w.length <= 2) return true;
+    if (/(.)\1{3,}/.test(w)) return true;
+    if (/ьы|ъы|ьь|ъъ|ьъ|ъь|ыь|йь|йъ|ыы|ьй|^[ьъы]/.test(w)) return true; // невозможные сочетания
+    if (w.length >= 13) return true; // одно «слово» из 13+ букв — почти всегда набор букв
+    const vow = (w.match(/[аеёиоуыэюяіїєaeiouy]/g) || []).length; if (w.length >= 5 && vow / w.length < 0.2) return true;
+    if (w.length >= 4 && !/[аеёиоуыэюяіїєaeiouy]/.test(w)) return true;
+    if (/[бвгджзйклмнпрстфхцчшщbcdfghjklmnpqrstvwxz]{5,}/.test(w)) return true;
+    for (const row of ROWS) for (let i = 0; i + 4 <= row.length; i++) if (w.includes(row.slice(i, i + 4))) return true;
+    return false;
+  };
+  return words.length <= 4 && words.every(bad);
+}
+async function onNew(ev) {
+  const m = ev.message; if (!m) return;
+  const key = chatKeyOf(m);
+  await remember(m, key);
+  let c = chats.get(key);
+  if (isBot && !c) { try { const ent = await client.getEntity(m.peerId); rememberBotPeer(key, ent); c = { key, title: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || "Чат", entity: ent, unread: 0, isUser: ent.className === "User" }; chats.set(key, c); } catch { return; } }
+  if (!c) { try { const ent = await client.getEntity(m.peerId); c = { key, title: ent.title || [ent.firstName, ent.lastName].filter(Boolean).join(" ") || "Чат", entity: ent, unread: 0, isUser: ent.className === "User" }; chats.set(key, c); loadAva(c); } catch { return; } }
+  c.last = m.message || KIND_LABEL[msgKind(m)] || ""; c.lastOut = m.out; c.date = m.date;
+  if (!m.out && current !== c) c.unread = (c.unread || 0) + 1;
+  renderChats();
+  if (current === c) {
+    const box = $("#msgs"), near = box.scrollHeight - box.scrollTop - box.clientHeight < 200;
+    if (!box.querySelector(`.row[data-id="${m.id}"]`)) { box.append(await bubble(c, m, await dbGet(storeKey(m)))); if (near || m.out) box.scrollTop = box.scrollHeight; }
+    if (!m.out && !S.noRead && !S.ghost && !document.hidden) markRead(c);
+  }
+  if (!m.out) {
+    if (S.notifyNew && !S.hidden.includes(key) && !c.muted) {
+      if (!document.hidden) playNotif();
+      if ((document.hidden || (IS_DESKTOP && !document.hasFocus())) && !S.push) notifyOS(c.title, m.message || KIND_LABEL[msgKind(m)] || "");
+    }
+    autoReply(c, m);
+  }
+}
+// автоответ только тем, кого выбрали; «всем» — только если явно так выбрано
+function ruleTargets(r, c) {
+  if (r.chats?.length) return r.chats.includes(c.key);
+  if (r.all) return !r.privateOnly || c.isUser;
+  if (r.who) return c.isUser && c.title.trim().toLowerCase() === r.who.trim().toLowerCase();
+  return false;
+}
+async function autoReply(c, m) {
+  if (isBot || m.out || !m.message && !m.media) return;
+  const text = (m.message || "").toLowerCase();
+  for (const r of S.rules) {
+    if (!r.on) continue;
+    if (!ruleTargets(r, c)) continue;
+    if (r.trigger === "#бред") { if (!isGibberish(m.message || "")) continue; }
+    else if (r.trigger && !r.trigger.toLowerCase().split("|").some((t) => t.trim() && text.includes(t.trim()))) continue;
+    const k = c.key + "|" + r.reply; if (Date.now() - (lastAuto.get(k) || 0) < (r.cooldown ?? 10) * 60000) continue;
+    lastAuto.set(k, Date.now());
+    await sleep(1500 + Math.random() * 2000);
+    await client.sendMessage(c.entity, { message: r.reply, replyTo: m.id }).catch(() => {});
+    toast(`🤖 Автоответ → ${c.title}`); break;
+  }
+}
+async function onRaw(u) {
+  const A = TG.Api;
+  try {
+    if (GC && (await onCallRaw(u))) return;
+    if (!isBot && (u.className === "UpdatePhoneCall" || u.className === "UpdatePhoneCallSignalingData")) { await onPhoneUpdate(u); return; }
+    if (u instanceof A.UpdateDeleteMessages || u instanceof A.UpdateDeleteChannelMessages) {
+      const pref = u instanceof A.UpdateDeleteChannelMessages ? `c:${u.channelId}:` : "p:";
+      for (const id of u.messages) {
+        const r = await dbGet(pref + id); if (!r || r.deleted) continue;
+        r.deleted = 1; await dbPut(r);
+        const c = chats.get(r.chat);
+        if (S.notifyDeleted && !r.out) toast(`🗑 ${c?.title || "Кто-то"} удалил: ${(r.text || KIND_LABEL[r.kind] || "").slice(0, 60)}`, 5000);
+        if (current && current.key === r.chat) { const row = $(`#msgs .row[data-id="${id}"] .bub`); if (row) { row.classList.add("deleted"); const meta = row.querySelector(".meta"); if (meta) meta.textContent = "🗑 удалено · " + meta.textContent; } }
+      }
+    } else if (u instanceof A.UpdateEditMessage || u instanceof A.UpdateEditChannelMessage) {
+      const m = u.message; if (!m || m.className !== "Message") return;
+      const old = await dbGet(storeKey(m));
+      await remember(m);
+      if (old && old.text && old.text !== m.message && !m.out && S.notifyDeleted) toast(`✏️ Изменено: было «${old.text.slice(0, 40)}»`, 5000);
+      if (current && current.key === chatKeyOf(m)) { const row = $(`#msgs .row[data-id="${m.id}"]`); if (row) row.replaceWith(await bubble(current, m, await dbGet(storeKey(m)))); }
+    }
+  } catch (e) { console.warn(e); }
+}
+const IS_DESKTOP = /VortexGramDesktop/.test(navigator.userAgent);
+function notifyOS(title, body) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const opts = { body: body.slice(0, 120), icon: ROOT + "icon-192.png", badge: ROOT + "icon-192.png", silent: false };
+  if (IS_DESKTOP) { try { new Notification(title, opts); } catch { /* */ } return; } // программа для Fedora сама показывает уведомления
+  // на iPhone/iPad уведомления показывает только service worker
+  navigator.serviceWorker?.ready.then((r) => r.showNotification(title, opts)).catch(() => { try { new Notification(title, opts); } catch { /* */ } });
+}
+
+// ---------- звуки уведомлений (внутри приложения) ----------
+const NOTIF_SOUNDS = {
+  "Стекло": [[1568, 0, 0.09, "sine"], [2093, 0.08, 0.22, "sine"]],
+  "Капля": [[1200, 0, 0.06, "sine", 600], [900, 0.07, 0.12, "sine", 450]],
+  "Колокольчик": [[1318, 0, 0.5, "triangle"], [1976, 0, 0.35, "sine"], [2637, 0.02, 0.25, "sine"]],
+  "Космос": [[523, 0, 0.18, "sawtooth", 1046], [784, 0.12, 0.3, "triangle", 1568]],
+  "Аккорд": [[523, 0, 0.35, "triangle"], [659, 0.06, 0.35, "triangle"], [784, 0.12, 0.4, "triangle"]],
+  "Пузырь": [[300, 0, 0.12, "sine", 900], [500, 0.13, 0.12, "sine", 1300]],
+  "Пинг": [[1760, 0, 0.12, "square"], [1760, 0.16, 0.12, "square"]],
+  "Ретро": [[988, 0, 0.08, "square"], [1319, 0.09, 0.08, "square"], [1976, 0.18, 0.14, "square"]],
+  "Без звука": [],
+};
+function playNotif(name = S.notifSound) {
+  const notes = NOTIF_SOUNDS[name]; if (!notes?.length) return;
+  try {
+    const a = toneAC();
+    for (const [f, at, dur, type, to] of notes) {
+      const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+      const v = type === "square" || type === "sawtooth" ? 0.035 : 0.11;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.15);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.2);
+    }
+  } catch { /* */ }
+}
+
+// ---------- уведомления, когда приложение закрыто (через серверы Telegram, как в web.telegram.org) ----------
+const TG_VAPID = "BHEbKOXt-GD8MCTTYiAYT3I5R4MB0epIE7Tbbymj1uR0xJRE_7m27eXTVAC_P19TeZnO9413lRz-0oZ87JRPKPM";
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+async function enablePush(fromTap = false) {
+  if (isBot) return false;
+  if (IS_DESKTOP) { if (fromTap) info("🔔 Уведомления на ПК", "В программе для Fedora уведомления приходят сами, пока VortexGram работает — даже если закрыть окно крестиком (он остаётся значком в верхней панели).\n\nПолностью выйти: правый клик по значку → «Выйти полностью»."); return false; }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (fromTap) info("🔔 Уведомления", isIOS && !isStandalone() ? "На iPad уведомления работают, только если VortexGram открыт с экрана «Домой».\n\nОткрой сайт в Safari → «Поделиться» → «На экран Домой», запусти оттуда и включи снова." : "Этот браузер не умеет получать уведомления, когда сайт закрыт.");
+    return false;
+  }
+  if (Notification.permission !== "granted") {
+    if (!fromTap) return false;
+    if ((await Notification.requestPermission()) !== "granted") { info("🔔 Уведомления", "Ты запретил уведомления. Разреши их в настройках: Настройки → Уведомления → VortexGram."); return false; }
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const key = unb64u(TG_VAPID);
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== TG_VAPID) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    const j = sub.toJSON();
+    const token = JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } });
+    await client.invoke(new TG.Api.account.RegisterDevice({ tokenType: 10, token, appSandbox: false, secret: TG.Buffer.alloc(0), otherUids: [], noMuted: true }));
+    S.push = true; save();
+    if (fromTap) toast("🔔 Уведомления включены — придут, даже когда VortexGram закрыт");
+    return true;
+  } catch (e) {
+    console.warn("push", e);
+    if (fromTap) info("🔔 Не получилось включить уведомления", String(e.message || e));
+    return false;
+  }
+}
+async function disablePush() {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const j = sub.toJSON();
+      await client.invoke(new TG.Api.account.UnregisterDevice({ tokenType: 10, token: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }), otherUids: [] })).catch(() => {});
+      await sub.unsubscribe();
+    }
+  } catch { /* */ }
+  S.push = false; save(); toast("🔕 Уведомления при закрытом приложении выключены");
+}
+// приложение открыто — убираю красный счётчик и уже показанные уведомления
+async function clearBadge() {
+  try { navigator.clearAppBadge?.(); } catch { /* */ }
+  try { navigator.serviceWorker?.controller?.postMessage({ type: "clear-badge" }); } catch { /* */ }
+  try { const reg = await navigator.serviceWorker?.ready; (await reg.getNotifications()).forEach((n) => n.close()); } catch { /* */ }
+}
+function openChatFromHash() {
+  const m = location.hash.match(/chat=([-\d]+)/); if (!m) return;
+  history.replaceState(null, "", location.pathname);
+  const c = chats.get(m[1]); if (c) openChat(c);
+}
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-chat") { const c = chats.get(String(e.data.chat)); if (c) openChat(c); } });
+
+
+// ================= голосовые чаты (с изменением голоса) =================
+// Движок звонков — vibecalls из Telegram Web A (GPL-3.0), собран в vendor/calls.js
+let VC = null, GC = null; // GC — текущий голосовой чат
+const peerIdStr = (p) => p?.className === "PeerUser" ? String(p.userId) : p?.className === "PeerChat" ? "-" + p.chatId : p?.className === "PeerChannel" ? "-100" + p.channelId : "";
+function toParticipant(x) {
+  const vid = (v) => v ? { endpoint: v.endpoint, isPaused: v.paused, audioSource: v.audioSource, sourceGroups: (v.sourceGroups || []).map((g) => ({ semantics: g.semantics, sources: g.sources })) } : undefined;
+  return { isSelf: x.self, isMin: x.min, canSelfUnmute: x.canSelfUnmute, isLeft: x.left, isMuted: x.muted, isMutedByMe: x.mutedByYou, hasJustJoined: x.justJoined,
+    isVolumeByAdmin: x.volumeByAdmin, isVersioned: x.versioned, isVideoJoined: x.videoJoined, source: x.source, volume: x.volume, date: new Date(x.date * 1000),
+    isUser: x.peer?.className === "PeerUser", id: peerIdStr(x.peer), video: vid(x.video), presentation: vid(x.presentation) };
+}
+function gcQueue(fn) { GC.q = GC.q.catch(() => {}).then(fn).catch((e) => console.warn("gc", e)); return GC.q; }
+
+// микрофон → эффект голоса → звонок
+let realGUM = null, FX = null; // FX — изменение голоса для текущего звонка
+function fxStart() {
+  FX = { voice: S.voicePreset, raws: [] };
+  if (!realGUM) { realGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = (cn) => fxMicStream(cn); }
+}
+function fxStop() { if (!FX) return; FX.raws.forEach((r) => r.getTracks().forEach((t) => t.stop())); FX.vfx?.stop(); FX.ctx?.close().catch(() => {}); FX = null; }
+function fxSet(name) { if (!FX) return; FX.voice = name; FX.node?.port.postMessage(voiceParams(name)); }
+let VFXmod = null;
+function camErr(e) {
+  const n = e?.name || "";
+  if (n === "NotAllowedError") return "нет разрешения на камеру: Настройки iPad → Safari (или VortexGram) → Камера → Разрешить";
+  if (n === "NotReadableError" || n === "AbortError") return "камера занята другим приложением — закрой его и попробуй снова";
+  if (n === "NotFoundError") return "камера не найдена";
+  if (n === "OverconstrainedError") return "камера не поддерживает нужный режим";
+  return String(e?.message || e);
+}
+async function fxCamera(raw) {
+  // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
+  try {
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
+    const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
+    const out = await vf.start(new MediaStream(raw.getVideoTracks()));
+    const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
+    tr.stop = () => { stop(); vf.stop(); if (FX?.vfx === vf) FX.vfx = null; };
+    if (FX) { if (FX.vfx && FX.vfx !== vf) FX.vfx.stop(); FX.vfx = vf; }
+    return tr;
+  } catch (e) {
+    console.warn("vfx", e); raw.getTracks().forEach((t) => t.stop()); if (FX) FX.lastErr = "эффекты: " + (e?.message || e); callLog("ошибка видео-эффектов: " + (e?.message || e));
+    throw new Error("не удалось включить защиту фона — камера не включена");
+  }
+}
+async function fxMicStream(constraints) {
+  if (FX && constraints?.video) constraints = { ...constraints, video: { ...(typeof constraints.video === "object" ? constraints.video : {}), width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } } };
+  let raw;
+  try { raw = await realGUM(constraints); }
+  catch (e) { if (FX) FX.lastErr = (constraints?.video ? "камера: " : "микрофон: ") + camErr(e); callLog("ошибка доступа: " + (FX?.lastErr || e)); throw e; }
+  if (!FX) return raw;
+  if (constraints?.video && !constraints?.audio) return new MediaStream([await fxCamera(raw)]);
+  if (!constraints?.audio) return raw;
+  try {
+    const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.2.0");
+    await FX.ready; await ctx.resume().catch(() => {});
+    const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
+    node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
+    FX.node = node; FX.raws.push(raw);
+    const vids = raw.getVideoTracks().length ? [await fxCamera(new MediaStream(raw.getVideoTracks()))] : [];
+    return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
+  } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
+}
+async function loadVC() { if (!VC) VC = await import("../../vendor/calls.js?v=5.2.0"); return VC; }
+function pickVoiceDialog(cur) {
+  const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
+  const d = document.createElement("div"); const sel = document.createElement("select");
+  sel.innerHTML = names.map((n) => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join(""); d.append(sel);
+  const h = document.createElement("div"); h.className = "hint"; h.style.marginTop = ".5em"; h.textContent = "Меняется сразу, прямо во время разговора."; d.append(h);
+  return modal("🎭 Голос в звонке", d, [["Отмена", null], ["Применить", true]]).then((ok) => ok ? sel.value : null);
+}
+
+async function findGroupCall(c) {
+  const A = TG.Api, e = c.entity;
+  const full = e.className === "Channel" ? await client.invoke(new A.channels.GetFullChannel({ channel: e }))
+    : await client.invoke(new A.messages.GetFullChat({ chatId: e.id }));
+  return full.fullChat.call || null;
+}
+
+async function voiceChat(c = current, video = false) {
+  if (isBot) return toast("Боты не могут заходить в голосовые чаты");
+  if (!c || c.isUser) return info("🎙 Голосовой чат", "Голосовые чаты бывают только в группах и каналах.\n\nЗвонки один на один — следующий этап, пока их нет.");
+  if (GC || PC) return toast("Ты уже в звонке — сначала заверши его");
+  const A = TG.Api;
+  let call;
+  try { call = await findGroupCall(c); } catch (e) { return info("Ошибка", String(e.message || e)); }
+  if (!call) {
+    if (!(await modal("🎙 Голосовой чат", `В «${c.title}» сейчас нет голосового чата. Начать его? (нужны права админа)`, [["Нет", false], ["Начать", true]]))) return;
+    try {
+      const r = await client.invoke(new A.phone.CreateGroupCall({ peer: c.entity, randomId: Math.floor(Math.random() * 2 ** 31) }));
+      call = (r.updates || []).find((u) => u.className === "UpdateGroupCall")?.call; call = call && new A.InputGroupCall({ id: call.id, accessHash: call.accessHash });
+    } catch (e) { return info("Не получилось начать", String(e.message || e)); }
+    if (!call) return toast("Не получилось начать голосовой чат");
+  }
+  try {
+    await loadVC(); fxStart();
+    const ctx = new AudioContext(); await ctx.resume().catch(() => {});
+    const el = document.createElement("audio"); el.autoplay = true; el.playsInline = true; document.body.append(el);
+    GC = { log: [], t0: Date.now(), chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, conn: false, wantCam: video, state: "подключаюсь…" };
+    callBar();
+    const myId = String(me.id);
+    const params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
+    if (!params) throw new Error("браузер не смог подготовить звук");
+    GC.ssrc = params.ssrc;
+    const res = await client.invoke(new A.phone.JoinGroupCall({ call, joinAs: new A.InputPeerSelf(), muted: true, videoStopped: true, params: new A.DataJSON({ data: JSON.stringify(params) }) }));
+    for (const u of res.updates || []) await onCallRaw(u);
+    await loadCallPeople();
+    GC.timer = setInterval(() => loadCallPeople().catch(() => {}), 15000);
+  } catch (e) {
+    console.error(e); const msg = String(e.message || e); await leaveVoiceChat(true);
+    info("Не получилось войти", msg + (/GROUPCALL_FORBIDDEN|CHAT_ADMIN/.test(msg) ? "\n\nВ этом чате голосовой чат недоступен." : ""));
+  }
+}
+function onCallUpdate(u) {
+  if (!GC) return;
+  if (u["@type"] === "updateGroupCallConnectionState") { GC.state = { connecting: "подключаюсь…", connected: "в эфире", reconnecting: "переподключаюсь…", disconnected: "отключено" }[u.connectionState] || GC.state; if (u.connectionState) callLog("соединение: " + u.connectionState); if (u.connectionState === "connected" && !GC.conn) { GC.conn = true; keepAwake(true); if (GC.wantCam) setTimeout(() => GC && !GC.cam && toggleGroupCam(), 800); } if (u.connectionState === "connected") { clearTimeout(GC.lostT); GC.lostT = null; } if (u.connectionState === "disconnected" && !GC.lostT) GC.lostT = setTimeout(() => { if (GC && GC.state !== "в эфире") { leaveVoiceChat(true); info("🎙 Связь оборвалась", "Нет связи больше 20 секунд."); } }, 20000); }
+  if (u["@type"] === "updateGroupCallStreams" && u.userId) GC.speaking[u.userId] = u.amplitude || 0;
+  callBar();
+}
+async function onCallRaw(u) {
+  if (!GC || !u) return false;
+  if (u.className === "UpdateGroupCallConnection") {
+    if (u.presentation || GC.gotConn) return true; GC.gotConn = true;
+    const data = JSON.parse(u.params.data);
+    if (data.stream) { await leaveVoiceChat(); info("🎙", "Это прямая трансляция, а не голосовой чат — такое пока не поддерживается."); return true; }
+    await gcQueue(async () => { await VC.handleUpdateGroupCallConnection(data, false); if (GC?.people.size) await VC.handleUpdateGroupCallParticipants([...GC.people.values()].map((x) => x.p)); });
+    return true;
+  }
+  if (u.className === "UpdateGroupCallParticipants" && String(u.call.id) === String(GC.call.id)) {
+    const list = u.participants.map(toParticipant);
+    for (const p of list) { if (p.isLeft) GC.people.delete(p.id); else GC.people.set(p.id, { p, name: GC.people.get(p.id)?.name || "" }); }
+    if (GC.gotConn) gcQueue(() => VC.handleUpdateGroupCallParticipants(list));
+    nameCallPeople(); callBar();
+    return true;
+  }
+  if (u.className === "UpdateGroupCall" && u.call?.className === "GroupCallDiscarded" && String(u.call.id) === String(GC.call.id)) { await leaveVoiceChat(true); toast("Голосовой чат завершён"); return true; }
+  return false;
+}
+async function loadCallPeople() {
+  if (!GC) return;
+  const r = await client.invoke(new TG.Api.phone.GetGroupParticipants({ call: GC.call, ids: [], sources: [], offset: "", limit: 100 }));
+  const names = new Map();
+  for (const x of [...(r.users || []), ...(r.chats || [])]) names.set(x.className === "User" ? String(x.id) : (x.className === "Channel" ? "-100" : "-") + x.id, x.title || [x.firstName, x.lastName].filter(Boolean).join(" ") || x.username || "?");
+  const list = r.participants.map(toParticipant);
+  GC.people = new Map(list.map((p) => [p.id, { p, name: names.get(p.id) || "" }]));
+  if (GC.gotConn) await gcQueue(() => VC.handleUpdateGroupCallParticipants(list));
+  callBar();
+}
+async function nameCallPeople() {
+  for (const [id, x] of GC?.people || []) if (!x.name && /^\d+$/.test(id)) { try { const u = await client.getEntity(id); x.name = [u.firstName, u.lastName].filter(Boolean).join(" ") || u.username || "?"; } catch { x.name = "?"; } }
+  callBar();
+}
+async function toggleCallMic() {
+  if (!GC?.conn) return toast("Подожди, ещё подключаюсь…");
+  const want = GC.muted;
+  try {
+    await VC.toggleStream("audio", want);
+    await client.invoke(new TG.Api.phone.EditGroupCallParticipant({ call: GC.call, participant: new TG.Api.InputPeerSelf(), muted: !want }));
+    GC.muted = !want; toast(want ? "🎤 Микрофон включён" + (FX?.voice !== "Мой голос (без эффекта)" ? " · голос: " + FX?.voice : "") : "🔇 Микрофон выключен");
+  } catch (e) {
+    toast("Микрофон: " + (/RAISE|MUTED|FORBIDDEN/i.test(e.message) ? "админ запретил говорить" : e.message));
+  }
+  callBar();
+}
+async function pickVideoFx() {
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.2.0");
+  const d = document.createElement("div");
+  const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
+  d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
+    <select id="vbg">${opt(VFXmod.BACKGROUNDS, S.videoBg)}</select>
+    <div style="margin-top:.7em"><b>Эффект</b></div><select id="vfx">${opt(VFXmod.EFFECTS, S.videoFx)}</select>
+    <div style="margin-top:.7em"><b>Маска на лицо</b> <span class="hint">(ИИ следит за лицом)</span></div><select id="vmask">${opt(VFXmod.MASKS, S.videoMask)}</select>
+    <div class="hint" style="margin-top:.6em">Меняется сразу, прямо во время звонка.</div>`;
+  const live = () => { S.videoBg = d.querySelector("#vbg").value; S.videoFx = d.querySelector("#vfx").value; S.videoMask = d.querySelector("#vmask").value; FX?.vfx?.set(S.videoBg, S.videoFx, S.videoMask); };
+  d.querySelector("#vbg").onchange = live; d.querySelector("#vfx").onchange = live; d.querySelector("#vmask").onchange = live;
+  const old = [S.videoBg, S.videoFx, S.videoMask];
+  if (!(await modal("✨ Видео-эффекты", d, [["Отмена", null], ["Готово", true]]))) { [S.videoBg, S.videoFx, S.videoMask] = old; FX?.vfx?.set(...old); }
+  if (S.videoBg === "none" && old[0] !== "none") toast("⚠️ Защита фона выключена — собеседник видит комнату", 4000);
+  save();
+}
+async function pickCallVoice() {
+  const v = await pickVoiceDialog(FX?.voice); if (!v) return;
+  fxSet(v); toast("🎭 Голос: " + v); callBar(); phoneBar();
+}
+async function leaveVoiceChat(quiet = false) {
+  if (!GC) return; const g = GC; GC = null; lastCallLog = g.log; keepAwake(false);
+  clearInterval(g.timer);
+  try { VC?.leaveGroupCall(); } catch { /* */ }
+  try { await client.invoke(new TG.Api.phone.LeaveGroupCall({ call: g.call, source: g.ssrc || 0 })); } catch { /* */ }
+  fxStop(); g.ctx?.close().catch(() => {}); g.el?.remove();
+  $("#callbar")?.remove();
+  if (!quiet) toast("Ты вышел из голосового чата");
+}
+const short = (v) => v.length > 18 ? v.slice(0, 17) + "…" : v;
+function callBar() {
+  let b = $("#callbar");
+  if (!GC) { b?.remove(); return; }
+  if (!b) {
+    b = document.createElement("div"); b.id = "callbar"; document.body.append(b);
+    b.innerHTML = `<div class="cb-top"><b></b><span class="cb-st"></span></div><div class="cb-vids"></div><div class="cb-people"></div>
+      <div class="cb-btns"><button id="cbmic"></button><button id="cbcam"></button><button id="cbvfx">✨</button><button id="cbvoice"></button>
+      <button id="cbleave" style="background:#c0392b;color:#fff">📞 Выйти</button></div>`;
+    b.querySelector("#cbmic").onclick = toggleCallMic; b.querySelector("#cbcam").onclick = toggleGroupCam;
+    b.querySelector("#cbvfx").onclick = pickVideoFx; b.querySelector("#cbvoice").onclick = pickCallVoice; b.querySelector("#cbleave").onclick = () => leaveVoiceChat();
+  }
+  const people = [...GC.people.values()].sort((a, z) => (z.p.isSelf ? 1 : 0) - (a.p.isSelf ? 1 : 0));
+  b.querySelector(".cb-top b").textContent = "🎙 " + GC.chat.title;
+  b.querySelector(".cb-st").textContent = `${GC.state} · ${people.length} чел.`;
+  b.querySelector(".cb-people").innerHTML = people.map(({ p, name }) => { const mu = p.isSelf ? GC.muted : p.isMuted; return `<span class="cb-p ${(GC.speaking[p.id] || 0) > 0.05 && !mu ? "talk" : ""}">${mu ? "🔇" : "🎤"} ${esc(p.isSelf ? "Я" : name || "…")}</span>`; }).join("");
+  const mic = b.querySelector("#cbmic"); mic.className = GC.muted ? "" : "main"; mic.textContent = GC.muted ? "🎤 Говорить" : "🔇 Замолчать";
+  b.querySelector("#cbcam").textContent = GC.cam ? "🚫 Камера" : "🎥 Камера";
+  b.querySelector("#cbvoice").textContent = "🎭 " + short(FX?.voice || "");
+  // плитки с видео: создаю/убираю, не пересоздавая каждый раз (иначе видео мигает)
+  const box = b.querySelector(".cb-vids"), want = new Map();
+  for (const { p, name } of people) {
+    const st = VC?.getUserStreams?.(p.isSelf ? String(me.id) : p.id), v = p.isSelf && FX?.vfx?.stream?.active ? FX.vfx.stream : st?.video;
+    const on = p.isSelf ? GC.cam && v : v && (p.video || p.presentation) && !p.video?.isPaused;
+    if (on) want.set(p.isSelf ? "self" : p.id, { v, name: p.isSelf ? "Я" : name || "…" });
+  }
+  for (const el of [...box.children]) if (!want.has(el.dataset.id)) el.remove();
+  for (const [id, { v, name }] of want) {
+    let el = box.querySelector(`[data-id="${id}"]`);
+    if (!el) { el = document.createElement("div"); el.className = "cb-tile"; el.dataset.id = id; el.innerHTML = `<video autoplay playsinline muted></video><span></span>`; box.append(el); }
+    const vid = el.querySelector("video"); if (vid.srcObject !== v) { vid.srcObject = v; vid.play().catch(() => {}); }
+    if (id === "self") vid.style.transform = "scaleX(-1)";
+    el.querySelector("span").textContent = name;
+  }
+  b.classList.toggle("has-video", want.size > 0);
+  box.dataset.n = Math.min(want.size, 4);
+}
+async function toggleGroupCam() {
+  if (!GC?.conn) return toast("Подожди, ещё подключаюсь…");
+  const on = !GC.cam;
+  try {
+    await VC.toggleStream("video", on);
+    if (on) {
+      // движок звонка глотает ошибки молча — проверяю сам, включилась ли камера
+      const tr = VC.getUserStreams(String(me.id))?.video?.getVideoTracks()[0];
+      if (!tr || !tr.enabled || tr.readyState !== "live") {
+        let why = "движок звонка не смог подключить камеру";
+        try { (await realGUM({ video: true })).getTracks().forEach((t) => t.stop()); } catch (err) { why = camErr(err); }
+        if (FX?.lastErr && !FX.lastErr.includes(why)) why = FX.lastErr;
+        callLog("камера не включилась: " + why); throw new Error(why);
+      }
+    }
+    await client.invoke(new TG.Api.phone.EditGroupCallParticipant({ call: GC.call, participant: new TG.Api.InputPeerSelf(), videoStopped: !on }));
+    callLog("моя камера: " + (on ? "включена" : "выключена"));
+    GC.cam = on; if (on) toast("🎥 Камера включена · фон скрыт");
+  } catch (e) {
+    GC.cam = false;
+    const m = /VIDEO|PARTICIPANTS_TOO_MUCH/i.test(e.message) ? "в этом чате видео недоступно (лимит участников с камерой)" : e.message;
+    info("🎥 Камера не включилась", m + "\n\nПодробности: ☰ → 📋 Журнал последнего звонка.");
+  }
+  callBar();
+}
+window.addEventListener("beforeunload", () => { if (GC) { try { client.invoke(new TG.Api.phone.LeaveGroupCall({ call: GC.call, source: GC.ssrc || 0 })); } catch { /* */ } } });
+
+// ---------- экран не гаснет во время звонка (иначе iPad засыпает и звонок рвётся) ----------
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on) { if (!wakeLock && "wakeLock" in navigator && document.visibilityState === "visible") { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } }
+    else { await wakeLock?.release(); wakeLock = null; }
+  } catch { /* не поддерживается */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && (PC || GC)) keepAwake(true);
+  if (document.visibilityState === "hidden" && PC) callLog("приложение свёрнуто — iPad может остановить звонок");
+});
+// журнал звонка: что происходило и почему оборвалось
+let lastCallLog = [];
+function callLog(msg) {
+  const L = PC?.log || GC?.log; if (!L) return;
+  const base = (PC || GC).t0 || Date.now();
+  L.push(`${fmtDur(Math.round((Date.now() - base) / 1000))}  ${msg}`); if (L.length > 200) L.shift();
+}
+function showCallLog() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint">Сфоткай это и отправь — по журналу видно, почему звонок прервался.</div><pre style="white-space:pre-wrap;font-size:.8em;max-height:55vh;overflow:auto">${esc(lastCallLog.join("\n") || "Звонков пока не было")}</pre>`;
+  modal("📋 Журнал последнего звонка", d, [["OK", true]]);
+}
+
+// ================= звонки один на один (со сменой голоса) =================
+// Шифрование и сигналинг — как в официальных приложениях Telegram (phoneCallState из Telegram Web A, GPL-3.0)
+let PC = null;
+const CALL_LIB_VERSIONS = ["13.0.0"];
+const callProtocol = () => new TG.Api.PhoneCallProtocol({ libraryVersions: CALL_LIB_VERSIONS, minLayer: 65, maxLayer: 92, udpReflector: true, udpP2p: true });
+const inputCall = () => new TG.Api.InputPhoneCall({ id: PC.id, accessHash: PC.accessHash });
+async function dhConfig() {
+  const r = await client.invoke(new TG.Api.messages.GetDhConfig({ version: 0, randomLength: 256 }));
+  if (!r.p) throw new Error("нет параметров шифрования");
+  return { g: r.g, p: Array.from(r.p), random: Array.from(r.random) };
+}
+const fmtDur = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+
+// звонок не может звонить/соединяться бесконечно: Telegram ждёт, что приложение само положит трубку
+function callTimer(ms, why) {
+  if (!PC) return; clearTimeout(PC.limitT); const id = PC.id;
+  PC.limitT = setTimeout(() => { if (PC && (!id || String(PC.id) === String(id)) && !PC.connected) why(); }, ms);
+}
+async function phoneCall(c = current, video = false) {
+  if (isBot) return toast("Боты не могут звонить");
+  if (!c?.isUser) return voiceChat(c);
+  if (GC || PC) return toast("Ты уже в звонке — сначала заверши его");
+  if (String(c.entity?.id) === String(me.id)) return toast("Себе позвонить нельзя 🙂");
+  try {
+    await loadVC(); fxStart();
+    PC = { log: [], t0: Date.now(), out: true, video, user: c.entity, title: c.title, state: "requesting", status: video ? "видеозвонок…" : "звоню…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
+    phoneBar();
+    // заранее спрашиваю доступ к микрофону, пока человек рядом
+    try { (await realGUM({ audio: true, video })).getTracks().forEach((t) => t.stop()); } catch { throw new Error(video ? "нет доступа к камере или микрофону" : "нет доступа к микрофону"); }
+    const dh = await dhConfig(); if (!PC) return;
+    VC.createPhoneCallState({ isOutgoing: true, shouldUseSctp: true });
+    const gAHash = await VC.requestPhoneCall(dh);
+    const r = await client.invoke(new TG.Api.phone.RequestCall({ video, userId: c.entity, randomId: Math.floor(Math.random() * 2 ** 31), gAHash: TG.Buffer.from(gAHash), protocol: callProtocol() }));
+    if (!PC) return;
+    PC.id = r.phoneCall.id; PC.accessHash = r.phoneCall.accessHash; PC.state = "waiting"; tone("back");
+    callTimer(45000, () => { callLog("собеседник не ответил за 45 с"); const p = PC; hangUp(true, false, "missed").then(() => { tone("busy"); toast("📞 " + p.title + " не отвечает", 4000); }); });
+    phoneBar();
+  } catch (e) {
+    const m = String(e.message || e);
+    await hangUp(true);
+    info("Не получилось позвонить", /PRIVACY|USER_PRIVACY/.test(m) ? "Этот человек запретил звонки в настройках приватности." : /USER_IS_BLOCKED/.test(m) ? "Этот человек тебя заблокировал." : m);
+  }
+}
+
+async function onPhoneUpdate(u) {
+  const A = TG.Api;
+  if (u.className === "UpdatePhoneCallSignalingData") {
+    if (!PC || String(u.phoneCallId) !== String(PC.id)) return true;
+    const data = Array.from(u.data);
+    PC.q = PC.q.then(async () => {
+      const m = await VC.decodePhoneCallData({ data });
+      await sendDrained();
+      if (Array.isArray(m)) { for (const x of m) await VC.processSignalingMessage(x); } else if (m) await VC.processSignalingMessage(m);
+    }).catch((e) => console.warn("signal in", e));
+    return true;
+  }
+  if (u.className !== "UpdatePhoneCall") return false;
+  const call = u.phoneCall, cls = call.className;
+  // входящий звонок
+  if (cls === "PhoneCallRequested") {
+    if (PC && String(PC.id) === String(call.id)) return true;
+    if (PC || GC) { client.invoke(new A.phone.DiscardCall({ peer: new A.InputPhoneCall({ id: call.id, accessHash: call.accessHash }), duration: 0, reason: new A.PhoneCallDiscardReasonBusy(), connectionId: 0 })).catch(() => {}); return true; }
+    let user; try { user = await client.getEntity(call.adminId); } catch { /* */ }
+    const title = user ? [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username || "Кто-то" : "Кто-то";
+    PC = { log: [], t0: Date.now(), out: false, video: !!call.video, user, title, id: call.id, accessHash: call.accessHash, gAHash: Array.from(call.gAHash), state: "ringing", status: call.video ? "📹 входящий видеозвонок…" : "входящий звонок…", muted: false, q: Promise.resolve(), sq: Promise.resolve() };
+    client.invoke(new A.phone.ReceivedCall({ peer: inputCall() })).catch(() => {});
+    notifyOS("📞 Звонок", title + " звонит тебе в VortexGram");
+    ring(true); phoneBar();
+    callTimer(45000, () => { if (PC?.state === "ringing") { callLog("не ответил за 45 с"); hangUp(true, true); toast("📞 Пропущенный звонок от " + title, 5000); } });
+    return true;
+  }
+  if (!PC || String(call.id) !== String(PC.id)) return true;
+  if (cls === "PhoneCallDiscarded") {
+    const why = call.reason?.className;
+    const msg = why === "PhoneCallDiscardReasonBusy" ? "Занято" : why === "PhoneCallDiscardReasonMissed" ? (PC.out ? "Не ответил" : "Пропущенный звонок")
+      : why === "PhoneCallDiscardReasonDisconnect" ? "Связь оборвалась (у собеседника или на сервере)" : "Собеседник завершил звонок";
+    callLog("сервер Telegram: звонок завершён, причина: " + (why || "нет") + (call.duration ? ", длительность " + call.duration + " с" : ""));
+    await hangUp(true, true); tone(why === "PhoneCallDiscardReasonBusy" ? "busy" : "end"); toast("📞 " + msg + (call.duration ? " · " + fmtDur(call.duration) : ""), 4000);
+    return true;
+  }
+  if (!PC.out && PC.state === "ringing" && (cls === "PhoneCallAccepted" || cls === "PhoneCall")) {
+    callLog("принят на другом устройстве"); await hangUp(true, true); toast("📞 Звонок принят на другом устройстве"); return true;
+  }
+  if (cls === "PhoneCallWaiting") { if (PC.out) { PC.status = call.receiveDate ? "звонит у собеседника…" : "звоню…"; phoneBar(); } return true; }
+  if (cls === "PhoneCallAccepted" && PC.out && !PC.confirmed) {
+    PC.confirmed = true; tone(null);
+    callTimer(30000, () => failCall("Не удалось соединиться", "30 секунд без соединения — возможно, слабый интернет")); PC.status = "соединяю…"; phoneBar();
+    try {
+      const r = await VC.confirmPhoneCall({ gAOrB: Array.from(call.gB), emojiData: VC.EMOJI_DATA, emojiOffsets: VC.EMOJI_OFFSETS });
+      PC.emojis = r.emojis;
+      const res = await client.invoke(new A.phone.ConfirmCall({ peer: inputCall(), gA: TG.Buffer.from(r.gA), keyFingerprint: r.keyFingerprint, protocol: callProtocol() }));
+      if (res?.phoneCall?.className === "PhoneCall") await startPhone(res.phoneCall);
+    } catch (e) { failCall("Не удалось установить защищённое соединение", e); }
+    return true;
+  }
+  if (cls === "PhoneCall") { await startPhone(call); return true; }
+  return true;
+}
+
+async function acceptIncoming() {
+  if (!PC || PC.out || PC.state !== "ringing") return;
+  ring(false); PC.state = "accepting"; PC.status = "соединяю…"; phoneBar();
+  callTimer(30000, () => failCall("Не удалось соединиться", "30 секунд без соединения — возможно, слабый интернет"));
+  try {
+    await loadVC(); fxStart();
+    try { (await realGUM({ audio: true, video: !!PC.video })).getTracks().forEach((t) => t.stop()); } catch { if (PC.video) PC.video = false; else throw new Error("нет доступа к микрофону"); }
+    const dh = await dhConfig();
+    VC.createPhoneCallState({ isOutgoing: false, shouldUseSctp: true });
+    const gB = await VC.acceptPhoneCall({ ...dh, gAHash: PC.gAHash });
+    PC.keyOwner = true;
+    const r = await client.invoke(new TG.Api.phone.AcceptCall({ peer: inputCall(), gB: TG.Buffer.from(gB), protocol: callProtocol() }));
+    if (r?.phoneCall?.className === "PhoneCall") await startPhone(r.phoneCall);
+  } catch (e) { failCall("Не получилось принять звонок", e); }
+}
+
+async function startPhone(call) {
+  if (!PC || PC.started) return;
+  if (!call.protocol?.libraryVersions?.some((v) => CALL_LIB_VERSIONS.includes(v))) return failCall("У собеседника слишком старая версия Telegram — обнови приложение", "protocol");
+  PC.started = true;
+  try {
+    const fp = String(call.keyFingerprint);
+    if (PC.out) VC.verifyPhoneCallKeyFingerprint({ expectedKeyFingerprint: fp });
+    else {
+      const r = await VC.confirmPhoneCall({ gAOrB: Array.from(call.gAOrB), emojiData: VC.EMOJI_DATA, emojiOffsets: VC.EMOJI_OFFSETS, expectedKeyFingerprint: fp });
+      PC.emojis = r.emojis;
+    }
+    let sctp = true;
+    try { const cp = call.customParameters?.data && JSON.parse(call.customParameters.data); if (cp && cp.shouldDisableSctp !== undefined) sctp = !cp.shouldDisableSctp; } catch { /* */ }
+    VC.setPhoneCallSctpEnabled(sctp);
+    const conns = (call.connections || []).filter((x) => x.className === "PhoneConnectionWebrtc")
+      .map((x) => ({ username: x.username, password: x.password, isTurn: x.turn, isStun: x.stun, ip: x.ip, ipv6: x.ipv6, port: x.port }));
+    PC.status = "соединяю…"; phoneBar();
+    await VC.joinPhoneCall(conns, (msg) => sendSignal(msg), PC.out, !!PC.video, !!call.p2pAllowed, onPhoneMedia);
+    if (PC?.video) PC.cam = true;
+  } catch (e) { failCall("Звонок не запустился", e); }
+}
+function sendSignal(msg) {
+  if (!PC) return;
+  PC.q = PC.q.then(async () => {
+    const d = await VC.encodePhoneCallData({ data: msg });
+    if (d && PC) await client.invoke(new TG.Api.phone.SendSignalingData({ peer: inputCall(), data: TG.Buffer.from(d) }));
+    await sendDrained();
+  }).catch((e) => console.warn("signal out", e));
+}
+async function sendDrained() {
+  for (const p of VC.drainPhoneCallSignalingData() || []) { if (PC) await client.invoke(new TG.Api.phone.SendSignalingData({ peer: inputCall(), data: TG.Buffer.from(p) })).catch(() => {}); }
+}
+function onPhoneMedia(u) {
+  if (!PC) return;
+  if (u["@type"] === "updatePhoneCallConnectionState") {
+    if (u.connectionState === "connected" && !PC.connected) {
+      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); audioMode("play-and-record"); tone("ok"); setTimeout(watchLevel, 2500); keepAwake(true);
+      setTimeout(() => { if (PC?.connected && !PC.muted) VC.toggleStreamP2p("audio", true).then(() => phoneBar()); }, 1500);
+      PC.tick = setInterval(phoneBar, 1000);
+    }
+    callLog("соединение: " + u.connectionState);
+    if (u.connectionState === "connected") { clearTimeout(PC.lostT); PC.lostT = null; if (PC.reconnecting) { PC.reconnecting = false; toast("✅ Связь восстановлена"); } }
+    if (u.connectionState === "disconnected" || u.connectionState === "failed") {
+      // интернет мигнул — не бросаю трубку сразу, жду до 20 секунд
+      PC.reconnecting = true; PC.status = "связь пропала, восстанавливаю…";
+      if (!PC.lostT) PC.lostT = setTimeout(() => { if (PC?.reconnecting) failCall("Связь оборвалась", "нет связи больше 20 секунд — проверь интернет у обоих"); }, 20000);
+    }
+    if (u.connectionState === "closed") return failCall("Связь оборвалась", "соединение закрыто");
+  }
+  if (u["@type"] === "updatePhoneCallMediaState") {
+    const rv = u.videoState === "active"; if (rv !== PC.remoteVideo) callLog("видео собеседника: " + (rv ? "включено" : "выключено"));
+    PC.remoteMuted = u.isMuted; PC.remoteVideo = rv; if (u.isBatteryLow && !PC.batWarn) { PC.batWarn = true; toast("🔋 У собеседника садится батарея"); }
+  }
+  phoneBar();
+}
+async function togglePhoneCam() {
+  if (!PC?.connected) return toast("Подожди, ещё соединяю…");
+  const on = !PC.cam;
+  try { await VC.toggleStreamP2p("video", on); PC.cam = on; callLog("моя камера: " + (on ? "включена" : "выключена")); if (on) toast("🎥 Камера включена · фон скрыт: " + (S.videoBg === "none" ? "нет" : "да")); }
+  catch (e) { toast("Камера: " + (e.message || e)); }
+  phoneBar();
+}
+async function togglePhoneMic() {
+  if (!PC?.connected) return;
+  PC.muted = !PC.muted; await VC.toggleStreamP2p("audio", !PC.muted); phoneBar();
+}
+function failCall(text, e) { console.warn(text, e); callLog("ошибка: " + text + (e ? " — " + (e.message || e) : "")); hangUp().then(() => info("📞 " + text, e && e !== "protocol" ? String(e.message || e) : "")); }
+async function hangUp(quiet = false, remote = false, why = "") {
+  if (!PC) return; const p = PC; PC = null;
+  p.log.push(`${fmtDur(Math.round((Date.now() - p.t0) / 1000))}  ${remote ? "завершил собеседник/сервер" : "звонок завершён на этом устройстве"}`); lastCallLog = p.log;
+  clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false); setTimeout(() => audioMode("auto"), 1500);
+  tone(null); clearInterval(p.tick); clearInterval(lvlT);
+  try { VC?.stopPhoneCall(); } catch { /* */ }
+  try { VC?.destroyPhoneCallState(); } catch { /* */ }
+  fxStop();
+  if (!remote && p.id) {
+    const dur = p.since ? Math.round((Date.now() - p.since) / 1000) : 0;
+    try {
+      const reason = why === "missed" ? new TG.Api.PhoneCallDiscardReasonMissed() : p.state === "ringing" && !p.out ? new TG.Api.PhoneCallDiscardReasonBusy() : new TG.Api.PhoneCallDiscardReasonHangup();
+      client.invoke(new TG.Api.phone.DiscardCall({ peer: new TG.Api.InputPhoneCall({ id: p.id, accessHash: p.accessHash }), duration: dur, reason, connectionId: 0 })).catch(() => {});
+    } catch (e) { console.warn("discard", e); }
+  }
+  $("#phonebar")?.remove();
+  if (!quiet) { tone("end"); toast("📞 Звонок завершён"); }
+}
+// ---------- звуки звонка: гудки, мелодия входящего, соединение, отбой ----------
+let toneCtx = null, toneT = null, toneKind = null;
+function toneAC() {
+  if (!toneCtx || toneCtx.state === "closed") toneCtx = new AudioContext();
+  if (toneCtx.state !== "running") toneCtx.resume().catch(() => {}); // iOS «усыпляет» звук — бужу
+  return toneCtx;
+}
+// iPhone/iPad разрешают звук только после касания экрана. Разблокирую при первом же касании,
+// чтобы потом мелодия звонка и звук уведомлений играли всегда, даже без нажатия.
+let audioUnlocked = false;
+function unlockAudio() {
+  try {
+    const a = toneAC(), b = a.createBuffer(1, 1, 22050), src = a.createBufferSource();
+    src.buffer = b; src.connect(a.destination); src.start(0);
+    ringEl(); RING_EL.muted = true; RING_EL.play().then(() => { RING_EL.pause(); RING_EL.muted = false; }).catch(() => {});
+    audioUnlocked = a.state === "running";
+  } catch { /* */ }
+}
+["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, () => { if (!audioUnlocked || toneCtx?.state !== "running") unlockAudio(); }, { capture: true, passive: true }));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && toneCtx && toneCtx.state !== "running") toneCtx.resume().catch(() => {}); });
+// звук играет даже при беззвучном режиме и поверх других звуков (Safari 16.4+)
+function audioMode(kind) { try { if (navigator.audioSession) navigator.audioSession.type = kind; } catch { /* */ } }
+// запасной путь для мелодии: обычный <audio> со сгенерированным файлом — на iOS он надёжнее
+let RING_EL = null;
+function ringEl() {
+  if (RING_EL) return RING_EL;
+  const sr = 22050, notes = [659, 784, 988, 784, 988, 1175], len = Math.round(sr * 2.4), d = new Int16Array(len);
+  notes.forEach((f, k) => { const st = Math.round(k * 0.19 * sr), n = Math.round(0.17 * sr);
+    for (let i = 0; i < n; i++) { const env = Math.min(1, i / 200, (n - i) / 400); d[st + i] += Math.round(Math.sin(2 * Math.PI * f * i / sr) * 0.28 * env * 32767 * (1 - 0.5 * ((2 * f * i / sr) % 1))); } });
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + len * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, len * 2, true);
+  new Int16Array(buf, 44).set(d);
+  RING_EL = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" }))); RING_EL.loop = true; RING_EL.preload = "auto";
+  return RING_EL;
+}
+function beep(freq, dur, vol = 0.12, at = 0, type = "sine") {
+  try {
+    const a = toneAC(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.setValueAtTime(vol, t + dur - 0.04); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+  } catch { /* звук недоступен */ }
+}
+function tone(kind) {
+  if (kind === toneKind) return;
+  clearInterval(toneT); toneT = null; toneKind = kind;
+  if (RING_EL && !RING_EL.paused) { RING_EL.pause(); RING_EL.currentTime = 0; }
+  if (kind === "back") audioMode("playback");
+  if (kind === "back") { const f = () => beep(425, 1.0, 0.1); f(); toneT = setInterval(f, 4000); } // гудки: 1 с звук, 3 с тишина
+  else if (kind === "ring") {
+    audioMode("playback");
+    const el = ringEl(); el.currentTime = 0;
+    el.play().then(() => { toneT = setInterval(() => navigator.vibrate?.([300, 150, 300]), 2400); }).catch(() => {
+      // <audio> не пустили — играю через Web Audio
+      const f = () => { [659, 784, 988, 784, 988, 1175].forEach((n, i) => beep(n, 0.17, 0.12, i * 0.19, "triangle")); navigator.vibrate?.([300, 150, 300]); };
+      f(); toneT = setInterval(f, 2400);
+    });
+  } else if (kind === "busy") { [0, 0.5, 1.0].forEach((d) => beep(425, 0.3, 0.1, d)); toneKind = null; }
+  else if (kind === "ok") { beep(523, 0.12, 0.09, 0, "triangle"); beep(784, 0.18, 0.09, 0.13, "triangle"); toneKind = null; }
+  else if (kind === "end") { beep(784, 0.12, 0.08, 0, "triangle"); beep(523, 0.2, 0.08, 0.13, "triangle"); toneKind = null; }
+}
+function ring(on) { tone(on ? "ring" : null); }
+
+// уровень звука собеседника → «дыхание» аватарки
+let lvlT = null, lvlAn = null;
+function watchLevel() {
+  clearInterval(lvlT); lvlT = null; lvlAn = null;
+  if (!PC?.connected) return;
+  lvlT = setInterval(() => {
+    const b = $("#phonebar"); if (!b || !PC) return clearInterval(lvlT);
+    try {
+      if (!lvlAn) { const st = VC.getStreams()?.audio; if (!st) return; const a = toneAC(); lvlAn = a.createAnalyser(); lvlAn.fftSize = 256; a.createMediaStreamSource(st).connect(lvlAn); lvlAn.buf = new Uint8Array(lvlAn.fftSize); }
+      lvlAn.getByteTimeDomainData(lvlAn.buf); let m = 0; for (const v of lvlAn.buf) m = Math.max(m, Math.abs(v - 128));
+      b.style.setProperty("--lvl", Math.min(1, m / 50).toFixed(2));
+    } catch { /* */ }
+  }, 90);
+}
+
+// ---------- иконки кнопок звонка ----------
+const IC = {
+  phone: '<path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/>',
+  hang: '<path transform="rotate(135 12 12)" d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/>',
+  mic: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 17.5V21M8.5 21h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  micoff: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 17.5V21M8.5 21h7M4 3l16 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  cam: '<rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/>',
+  camoff: '<rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  fx: '<path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6 1.6.7-1.6.7L5 19.6l-.7-1.6L2.7 17.3l1.6-.7z"/>',
+  voice: '<path d="M4 4h7v7.5c0 2.5-1.6 4.5-3.5 4.5S4 14 4 11.5zM13 8h7v7.5c0 2.5-1.6 4.5-3.5 4.5S13 18 13 15.5z" opacity=".95"/><circle cx="6" cy="8" r=".9" fill="#000"/><circle cx="9" cy="8" r=".9" fill="#000"/><circle cx="15" cy="12" r=".9" fill="#000"/><circle cx="18" cy="12" r=".9" fill="#000"/>',
+  bell: '<path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+};
+const svg = (k) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`;
+const rbtn = (id, icon, label, cls = "") => `<button id="${id}" class="rb ${cls}"><span class="ri">${svg(icon)}</span><span class="rl">${label}</span></button>`;
+function setRb(b, sel, icon, label, off) { const e = b.querySelector(sel); if (!e) return; e.querySelector(".ri").innerHTML = svg(icon); e.querySelector(".rl").textContent = label; e.classList.toggle("on", !!off); }
+function phoneBar() {
+  let b = $("#phonebar");
+  if (!PC) { b?.remove(); clearInterval(lvlT); return; }
+  const incoming = PC.state === "ringing" && !PC.out, mode = incoming ? "in" : "call";
+  if (!b) { b = document.createElement("div"); b.id = "phonebar"; document.body.append(b); }
+  if (b.dataset.mode !== mode) { // разметка строится один раз — анимации не дёргаются
+    b.dataset.mode = mode;
+    b.innerHTML = `<div class="pb-vid"><video class="pb-remote" autoplay playsinline></video><video class="pb-self" autoplay playsinline muted></video></div><div class="pb-stage"><div class="pb-ring r1"></div><div class="pb-ring r2"></div><div class="pb-ring r3"></div><div class="pb-ava"></div></div>
+      <div class="pb-name">${esc(PC.title)}</div><div class="pb-st"></div>
+      <div class="pb-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="pb-emo"></div><div class="pb-hint">сверь эмодзи с собеседником — если одинаковые, звонок защищён</div>
+      <div class="cb-btns">${incoming
+        ? rbtn("pbno", "hang", "Отклонить", "red") + rbtn("pbsil", "bell", "Тише") + rbtn("pbyes", "phone", "Принять", "green")
+        : rbtn("pbmic", "mic", "Микрофон") + rbtn("pbcam", "cam", "Камера") + rbtn("pbvfx", "fx", "Эффекты") + rbtn("pbvoice", "voice", "Голос") + rbtn("pbend", "hang", "Завершить", "red")}</div>`;
+    const ch = chats.get(String(PC.user?.id || ""));
+    avaEl(b.querySelector(".pb-ava"), PC.title, String(PC.user?.id || PC.title), ch?.ava);
+    if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; b.querySelector("#pbsil").onclick = (e) => { ring(false); e.currentTarget.disabled = true; }; }
+    else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbcam").onclick = togglePhoneCam; b.querySelector("#pbvfx").onclick = pickVideoFx; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbend").onclick = () => hangUp(); }
+  }
+  const vids = PC.connected ? VC?.getStreams?.() : null;
+  const rv = PC.remoteVideo && vids?.video, sv = PC.cam && vids?.ownVideo;
+  b.className = (PC.connected ? "live" : incoming ? "ringing" : "calling") + (rv || sv ? " video" : "");
+  const setV = (el, st) => { if (!el) return; el.style.display = st ? "" : "none"; if (el.srcObject !== (st || null)) { el.srcObject = st || null; if (st) el.play?.().catch(() => {}); } };
+  setV(b.querySelector(".pb-remote"), rv); setV(b.querySelector(".pb-self"), sv);
+  const selfEl = b.querySelector(".pb-self"); if (selfEl && !selfEl.onclick) selfEl.onclick = () => b.classList.toggle("swap");
+  const cam = b.querySelector("#pbcam"); if (cam) { cam.disabled = !PC.connected; setRb(b, "#pbcam", PC.cam ? "cam" : "camoff", PC.cam ? "Камера вкл" : "Камера", !PC.cam); }
+  b.querySelector(".pb-st").textContent = PC.reconnecting ? "🟠 связь пропала, восстанавливаю…" : PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
+  b.querySelector(".pb-emo").textContent = PC.emojis || "";
+  b.querySelector(".pb-hint").style.display = PC.emojis ? "" : "none";
+  const mic = b.querySelector("#pbmic");
+  if (mic) { mic.disabled = !PC.connected; setRb(b, "#pbmic", PC.muted ? "micoff" : "mic", PC.muted ? "Без звука" : "Микрофон", PC.muted); b.querySelector("#pbvoice .rl").textContent = short(FX?.voice || S.voicePreset).replace("Мой голос (без эф…", "Мой голос"); }
+}
+window.addEventListener("beforeunload", () => { if (PC?.id) try { client.invoke(new TG.Api.phone.DiscardCall({ peer: new TG.Api.InputPhoneCall({ id: PC.id, accessHash: PC.accessHash }), duration: 0, reason: new TG.Api.PhoneCallDiscardReasonHangup(), connectionId: 0 })); } catch { /* */ } });
+
+// ---------- призрак ----------
+function setGhost(on, quiet = false) {
+  if (isBot) { if (!quiet) toast("У бота нет режима призрака"); return; }
+  S.ghost = on; save(); applyLook(); clearInterval(ghostTimer);
+  if (on) {
+    const off = () => client.invoke(new TG.Api.account.UpdateStatus({ offline: true })).catch(() => {});
+    off(); ghostTimer = setInterval(off, 20000);
+  } else client.invoke(new TG.Api.account.UpdateStatus({ offline: false })).catch(() => {});
+  if (!quiet) toast(on ? "👻 Призрак: ты офлайн, «прочитано» и «печатает» не отправляются" : "Призрак выключен");
+}
+
+// ---------- Tor (через бесплатный Orbot) ----------
+let torState = { tor: null, ip: "" };
+async function torCheck() {
+  try {
+    const ip = (await (await fetch("https://api.ipify.org?format=json", { cache: "no-store" })).json()).ip;
+    const j = await (await fetch(`https://onionoo.torproject.org/details?search=${encodeURIComponent(ip)}&fields=exit_addresses,or_addresses`, { cache: "no-store" })).json();
+    const tor = (j.relays || []).some((r) => (r.exit_addresses || []).includes(ip) || (r.or_addresses || []).some((a) => a.replace(/^\[|\]?:\d+$/g, "") === ip));
+    torState = { tor, ip };
+  } catch { torState = { tor: null, ip: "" }; }
+  const b = $("#torbtn"); if (b) { b.style.opacity = torState.tor ? 1 : 0.35; b.title = torState.tor ? "Через Tor" : "Без Tor"; }
+  return torState;
+}
+async function torDialog() {
+  const d = document.createElement("div");
+  const draw = () => {
+    const st = torState.tor === null ? "❔ Не удалось проверить (нет интернета?)" : torState.tor ? `✅ Ты в сети Tor.\nTelegram и провайдер видят не твой IP, а адрес Tor: ${torState.ip}` : `❌ Tor выключен.\nTelegram и провайдер видят твой настоящий IP: ${torState.ip}`;
+    d.innerHTML = `<div style="white-space:pre-wrap;font-weight:600;margin-bottom:.6em">${esc(st)}</div>
+      <div class="hint">Tor на iPad работает через бесплатное официальное приложение <b>Orbot</b> (The Tor Project). Оно пропускает через Tor весь интернет iPad — и VortexGram тоже. Будет медленнее обычного.</div>
+      <div style="display:flex;flex-direction:column;gap:.5em;margin-top:.8em">
+        <button class="main" id="torstart">▶ Включить Tor (открыть Orbot)</button>
+        <button id="torget">⬇ Установить Orbot из App Store (бесплатно)</button>
+        <button id="torre">🔄 Проверить ещё раз</button></div>`;
+    d.querySelector("#torstart").onclick = () => { location.href = "https://orbot.app/rc/start"; };
+    d.querySelector("#torget").onclick = () => { location.href = "https://apps.apple.com/app/id1609461599"; };
+    d.querySelector("#torre").onclick = async (e) => { e.target.textContent = "Проверяю…"; await torCheck(); draw(); };
+  };
+  d.textContent = "Проверяю…"; const p = modal("🧅 Tor", d, [["Готово", true]]);
+  await torCheck(); draw(); return p;
+}
+
+// ---------- ИИ ----------
+async function ai(system, text) {
+  if (!S.aiKey) { await info("ИИ", "Впиши ключ Anthropic API: ☰ → Настройки → Ключ ИИ.\nБез ключа остальные функции работают."); return null; }
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": S.aiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+    body: JSON.stringify({ model: S.aiModel, max_tokens: 1200, system, messages: [{ role: "user", content: text }] }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
+  return j.content.map((x) => x.text || "").join("");
+}
+async function aiDo(system, text, title) {
+  try { toast("🤖 Думаю…", 15000); const res = await ai(system, text); if (res) { $("#toast").classList.add("hidden"); const b = await modal(title, res, [["🔊 Вслух", "say"], ["OK", true]]); if (b === "say") speak(res); } }
+  catch (e) { info("Ошибка ИИ", String(e.message || e)); }
+}
+async function summarize() {
+  if (!current) return;
+  const list = await client.getMessages(current.entity, { limit: 80 });
+  const lines = []; for (const m of [...list].reverse()) if (m.message) lines.push(`${await senderName(m)}: ${m.message}`);
+  aiDo("Кратко перескажи переписку по-русски: главное, договорённости, вопросы ко мне. Списком, просто и понятно.", lines.join("\n") || "(пусто)", "📰 Пересказ чата");
+}
+
+// ---------- диалоги меню ----------
+function checks(defs) {
+  const d = document.createElement("div");
+  for (const [k, label, hint] of defs) { const l = document.createElement("label"); l.className = "ck"; l.innerHTML = `<input type="checkbox" ${S[k] ? "checked" : ""}><span>${label}${hint ? `<br><span class="hint">${hint}</span>` : ""}</span>`; l.querySelector("input").onchange = (e) => { S[k] = e.target.checked; save(); if (k === "ghost") setGhost(S.ghost); applyLook(); }; d.append(l); }
+  return d;
+}
+function privacyDialog() {
+  const d = checks([
+    ["ghost", "👻 Призрак", "Ты всегда офлайн, не видно «печатает» и «прочитано»"],
+    ["noRead", "🙈 Читать без отметки «прочитано»", "Собеседник не увидит две галочки"],
+    ["noTyping", "⌨ Не показывать «печатает…»", ""],
+    ["saveDeleted", "🗑 Сохранять удалённые и изменённые сообщения", "Пока VortexGram открыт или был открыт, когда они пришли"],
+    ["notifyDeleted", "🔔 Сообщать, когда кто-то удалил или изменил сообщение", ""],
+    ["notifyNew", "🔔 Уведомления о новых сообщениях", "На iPad — только если VortexGram добавлен на экран «Домой»"],
+    ["stripMeta", "🧹 Анти-OSINT: вырезать из фото и видео GPS, модель телефона, время съёмки и имя файла", "Делается на твоём устройстве до отправки"],
+    ["geoWarn", "📍 Предупреждать, если в тексте координаты или ссылка на карту", ""],
+    ["torWatch", "🧅 Показывать, включён ли Tor (значок 🧅 вверху)", "Для проверки VortexGram спрашивает свой IP у ipify.org и список Tor у torproject.org"],
+    ["silent", "🔕 Отправлять без звука", "У получателя не будет звука уведомления"],
+    ["noPreview", "🔗 Без превью ссылок", ""],
+  ]);
+  const nt = document.createElement("div"); nt.className = "field";
+  nt.innerHTML = `<b>🔔 Когда VortexGram закрыт или iPad заблокирован</b>
+    <div class="hint">Уведомления приходят через серверы Telegram, как у настоящего приложения: на экране блокировки, баннером сверху и красным счётчиком на значке.${isIOS ? " На iPad — только если VortexGram открыт с экрана «Домой»." : ""}</div>
+    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button>
+    <div style="margin-top:.7em"><b>🎵 Звук уведомления</b> <span class="hint">(звучит в открытом приложении; у закрытого iPad играет системный звук)</span></div>
+    <select id="sndsel" style="margin-top:.3em">${Object.keys(NOTIF_SOUNDS).map((n) => `<option ${n === S.notifSound ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  d.append(nt);
+  nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
+  nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
+  const pin = document.createElement("div"); pin.className = "field";
+  pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${vaultMeta() || S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
+    <div>Автоблокировка через минут (0 — выкл): <input id="al" type="number" min="0" value="${S.autolockMin}" style="width:6em"></div>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="antipeek" ${S.antiPeek ? "checked" : ""}><span>🙈 Защита от подсматривания<br><span class="hint">кнопки каждый раз перемешаны, не подсвечиваются, длина PIN не видна, тусклые цифры — со стороны не разобрать</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spydet" ${S.spyDetect ? "checked" : ""}><span>👀 Детектор подглядывающих<br><span class="hint">пока вводишь пароль, фронтальная камера смотрит, нет ли за тобой второго лица. Если есть — кнопки мгновенно гаснут. Всё на устройстве, видео никуда не уходит</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spylightchk" ${S.spyLight !== false ? "checked" : ""}><span>🌙 Ночной режим детектора — подсветка экраном<br><span class="hint">в темноте кадр для ИИ осветляется сам; если совсем темно — края экрана мягко светят, чтобы камера видела лица</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="shieldchk" ${S.shield ? "checked" : ""}><span>🛡 Шторка для переписки<br><span class="hint">когда сворачиваешь приложение или переключаешься — чаты размыты, в списке приложений их не прочитать</span></span></label>
+    <div id="biobox"></div>
+    <div style="margin-top:.6em">🧨 Стереть всё после неверных попыток: <select id="wipesel" style="width:auto">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === (S.wipeAfter ?? 10) ? "selected" : ""}>${n ? n + " попыток" : "никогда"}</option>`).join("")}</select></div>
+    ${vaultMeta() ? '<button id="newrc" style="margin-top:.5em">🔑 Новый код восстановления</button>' : ""}
+    <button id="zonesbtn" style="margin-top:.5em">📍 Места: дом, работа, чужие места</button>
+    ${vaultMeta() || S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать пароль</button>' : ""}`;
+  d.append(pin);
+  pin.querySelector("#antipeek").onchange = (e) => { S.antiPeek = e.target.checked; save(); };
+  pin.querySelector("#wipesel").onchange = (e) => { S.wipeAfter = +e.target.value; save(); };
+  pin.querySelector("#zonesbtn").onclick = zonesDialog;
+  pin.querySelector("#newrc")?.addEventListener("click", async () => {
+    if (!VK) return; const m = vaultMeta(); const code = newRecoveryCode(); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", VK));
+    m.saltRc = b64u(rnd(16)); m.wrapRc = await aesEnc(await kdf(normCode(code), m.saltRc, m.iters), raw); raw.fill(0); vaultSet(m); showRecoveryCode(code);
+  });
+  pin.querySelector("#spylightchk").onchange = (e) => { S.spyLight = e.target.checked; save(); };
+  pin.querySelector("#spydet").onchange = async (e) => {
+    S.spyDetect = e.target.checked; save();
+    if (S.spyDetect) { try { (await realGUMorNative({ video: { facingMode: "user" } })).getTracks().forEach((t) => t.stop()); toast("👀 Детектор включён"); } catch { S.spyDetect = false; e.target.checked = false; save(); toast("Нужно разрешить камеру"); } }
+  };
+  pin.querySelector("#shieldchk").onchange = (e) => { S.shield = e.target.checked; save(); };
+  pin.querySelector("#pinoff")?.addEventListener("click", async () => {
+    if (!(await modal("Убрать пароль?", "Сейф будет снят: данные снова будут храниться без шифрования.", [["Нет", false], ["Убрать", true]]))) return;
+    localStorage.removeItem(VAULT_KEY); keyStore("del").catch(() => {}); VK = null; S.pinHash = ""; S.bioId = ""; S.pinLen = 0; save(); toast("Пароль и сейф убраны");
+  });
+  bioAvailable().then((okBio) => {
+    const box = pin.querySelector("#biobox");
+    if (!okBio) { box.innerHTML = `<div class="hint" style="margin-top:.5em">Face ID / Touch ID на этом устройстве недоступны${isIOS && !isStandalone() ? " (на iPad — открой VortexGram с экрана «Домой»)" : ""}.</div>`; return; }
+    box.innerHTML = `<label class="ck" style="margin-top:.5em"><input type="checkbox" id="biochk" ${S.bioId ? "checked" : ""} ${vaultMeta() || S.pinHash ? "" : "disabled"}><span>🔓 Разблокировка через ${bioName()}<br><span class="hint">${vaultMeta() || S.pinHash ? "пароль тоже остаётся — можно ввести его вместо" : "сначала задай пароль"}</span></span></label>`;
+    box.querySelector("#biochk").onchange = async (e) => {
+      if (e.target.checked) {
+        try { if (vaultMeta()) await vaultBioEnroll(); else await bioEnroll(); toast("🔓 Вход через " + bioName() + " включён" + (vaultMeta()?.bioMode === "prf" ? " · ключ в Secure Enclave" : "")); }
+        catch (err) { e.target.checked = false; toast(err?.name === "NotAllowedError" ? "Отменено" : "Не получилось: " + (err.message || err)); }
+      } else { S.bioId = ""; const m = vaultMeta(); if (m) { delete m.wrapBio; delete m.wrapDev; delete m.prfSalt; vaultSet(m); keyStore("del").catch(() => {}); } save(); toast("Биометрия выключена — только пароль"); }
+    };
+  });
+  return modal("Приватность и защита", d, [["Готово", true]]).then(async () => {
+    const v = d.querySelector("#pinnew").value.trim(); S.autolockMin = Math.max(0, parseInt(d.querySelector("#al").value) || 0);
+    if (v) {
+      S.pinLen = /^\d+$/.test(v) ? v.length : 0; S.pinDigits = /^\d+$/.test(v); S.pinHash = "";
+      if (vaultMeta() && VK) { toast("Меняю пароль…"); await vaultChangePassword(v); toast("🔒 Пароль изменён"); }
+      else { toast("🔐 Создаю сейф — несколько секунд…"); const code = await vaultCreate(v); save(); showRecoveryCode(code); }
+    }
+    save();
+    if (S.notifyNew && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  });
+}
+function rulesDialog() {
+  S.rules.forEach((r) => { if (/смысл/i.test(r.trigger || "") && r.trigger.length > 20) r.trigger = "#бред"; }); save();
+  const d = document.createElement("div");
+  const draw = () => {
+    d.innerHTML = `<div class="hint">Автоответ пишет <b>только тем, кого ты выбрал</b> в правиле. Остальным ничего не уходит. Работает, пока VortexGram открыт.</div>`;
+    S.rules.forEach((r, i) => {
+      const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.6em";
+      const tgt = r.chats?.length ? r.chats.map((k) => chats.get(k)?.title || "чат").join(", ") : r.all ? "⚠ Всем в личке" : r.who ? r.who : "❗ никто не выбран — правило не работает";
+      w.innerHTML = `<label class="ck"><input type="checkbox" ${r.on ? "checked" : ""}><span><b>${esc(tgt)}</b> · на ${r.trigger === "#бред" ? "бессмысленные сообщения" : "«" + esc(r.trigger || "любое") + "»"} → «${esc(r.reply)}»<br><span class="hint">${r.cooldown ? "не чаще раза в " + r.cooldown + " мин" : "на каждое сообщение"}</span></span></label><button>Удалить</button>`;
+      w.querySelector("input").onchange = (e) => { r.on = e.target.checked; save(); };
+      w.querySelector("button").onclick = () => { S.rules.splice(i, 1); save(); draw(); };
+      d.append(w);
+    });
+    const add = document.createElement("button"); add.className = "main"; add.textContent = "+ Новое правило";
+    add.onclick = async () => {
+      const picked = await pickChats(); if (!picked) return;
+      const trigger = await ask("На что отвечать", "Варианты:\n• пусто — на любое сообщение\n• слова через | — например: привет|ку|здарова\n• #бред — на бессмысленные сообщения (одна буква, «фывап», «ыыыы», набор букв)"); if (trigger === null) return;
+      const reply = await ask("Ответ", "Текст автоответа:", { multiline: true }); if (!reply) return;
+      const cd = await ask("Как часто", "Не чаще чем раз в сколько минут? (0 — отвечать на каждое сообщение)", { value: "10" }); if (cd === null) return;
+      S.rules.push({ on: true, chats: picked === "all" ? [] : picked, all: picked === "all", trigger: trigger.trim(), reply, privateOnly: true, cooldown: Math.max(0, parseFloat(cd) || 0) }); save(); draw();
+    };
+    d.append(add);
+  };
+  draw();
+  return modal("🤖 Автоответы", d, [["Готово", true]]);
+}
+// выбор, кому отвечать: галочки у конкретных людей
+async function pickChats() {
+  const d = document.createElement("div");
+  d.innerHTML = `<input placeholder="🔎 Поиск" style="margin-bottom:.5em"><div class="pk" style="max-height:45vh;overflow:auto"></div>
+    <label class="ck" style="margin-top:.6em"><input type="checkbox" id="pkall"><span>⚠ Всем в личных сообщениях</span></label>`;
+  const box = d.querySelector(".pk"), sel = new Set();
+  const draw = (q = "") => {
+    box.innerHTML = "";
+    [...chats.values()].filter((c) => c.isUser && c.title.toLowerCase().includes(q.toLowerCase())).slice(0, 80).forEach((c) => {
+      const l = document.createElement("label"); l.className = "ck";
+      l.innerHTML = `<input type="checkbox" ${sel.has(c.key) ? "checked" : ""}><span>${esc(c.title)}</span>`;
+      l.querySelector("input").onchange = (e) => e.target.checked ? sel.add(c.key) : sel.delete(c.key);
+      box.append(l);
+    });
+  };
+  d.querySelector("input").oninput = (e) => draw(e.target.value); draw();
+  if (!(await modal("Кому отвечать", d, [["Отмена", null], ["Дальше", true]]))) return null;
+  if (d.querySelector("#pkall").checked) return "all";
+  if (!sel.size) { toast("Никто не выбран"); return null; }
+  return [...sel];
+}
+async function deletedDialog() {
+  const list = (await dbDeleted()).sort((a, b) => b.date - a.date).slice(0, 200);
+  const d = document.createElement("div");
+  if (!list.length) d.textContent = "Пока ничего не удаляли. VortexGram запоминает сообщения, пока он открыт.";
+  for (const r of list) { const w = document.createElement("div"); w.className = "field"; w.style.cssText = "background:var(--bg);border-radius:12px;padding:.5em .7em";
+    w.innerHTML = `<div class="hint">${esc(chats.get(r.chat)?.title || "чат")} · ${esc(r.from)} · ${dayLabel(r.date)} ${fmtTime(r.date)}</div><div style="color:var(--red)">${esc(r.text || KIND_LABEL[r.kind] || "")}</div>`; d.append(w); }
+  return modal("🗑 Удалённые сообщения", d, [["Очистить память", "clear"], ["OK", true]]).then(async (v) => { if (v === "clear" && (await modal("Очистить?", "Удалить из памяти VortexGram все сохранённые сообщения?", [["Нет", false], ["Да", true]]))) { await dbClear(); toast("Очищено"); } });
+}
+function settingsDialog() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="field">Размер текста: <b id="fsv">${S.fontSize}</b><input type="range" id="fs" min="14" max="34" value="${S.fontSize}"></div>`;
+  d.append(checks([["contrast", "◐ Высокий контраст (жёлтый на чёрном)", "Для плохого зрения"]]));
+  const ai = document.createElement("div"); ai.className = "field";
+  ai.innerHTML = `<b>🤖 Ключ ИИ (Anthropic API)</b><div class="hint">Для пересказа, перевода и проверки на мошенников. Хранится только на этом устройстве.</div>
+    <input id="aik" type="password" placeholder="${S.aiKey ? "ключ сохранён — впиши новый, чтобы заменить" : "sk-ant-…"}" autocomplete="off">`;
+  d.append(ai);
+  const acc = document.createElement("div"); acc.className = "field";
+  acc.innerHTML = `<b>Аккаунт:</b> ${isBot ? "🤖 " : ""}${esc([me?.firstName, me?.lastName].filter(Boolean).join(" "))} ${me?.username ? "@" + esc(me.username) : ""}<br><button id="logout" style="margin-top:.4em">🚪 Выйти из аккаунта на этом устройстве</button>`;
+  d.append(acc);
+  const accs = document.createElement("div"); accs.className = "field";
+  accs.innerHTML = `<b>👥 Аккаунты и боты</b><div class="hint">Нажми, чтобы переключиться.</div>`;
+  for (const a of S.accounts) {
+    const b = document.createElement("button"); b.style.cssText = "display:block;width:100%;margin-top:.3em;text-align:left";
+    b.textContent = (a.id === S.curAcc ? "✅ " : "") + a.name + (a.user ? " @" + a.user : "");
+    b.onclick = () => { if (a.id === S.curAcc) return; S.session = a.session; S.curAcc = a.id; save(); location.reload(); };
+    accs.append(b);
+  }
+  const add = document.createElement("button"); add.style.marginTop = ".5em"; add.textContent = "➕ Добавить аккаунт или 🤖 бота";
+  add.onclick = () => { S.session = ""; save(); location.reload(); };
+  accs.append(add); d.append(accs);
+  d.querySelector("#fs").oninput = (e) => { S.fontSize = Number(e.target.value); d.querySelector("#fsv").textContent = S.fontSize; save(); applyLook(); };
+  d.querySelector("#logout").onclick = async () => { if (await modal("Выйти?", "VortexGram выйдет из этого аккаунта на этом устройстве.", [["Нет", false], ["Выйти", true]])) { try { await client.invoke(new TG.Api.auth.LogOut()); } catch { /* */ } await dbClear(); S.accounts = S.accounts.filter((a) => a.id !== S.curAcc); const nx = S.accounts[0]; S.session = nx ? nx.session : ""; S.curAcc = nx ? nx.id : ""; save(); location.reload(); } };
+  return modal("⚙ Настройки", d, [["Готово", true]]).then(() => { const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; save(); toast("Ключ ИИ сохранён"); } });
+}
+async function inviteDialog() {
+  const link = ROOT + (BUILTIN_API.id ? "" : `#api=${S.apiId}.${S.apiHash}`);
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="margin-bottom:.5em">Отправь эту ссылку другу. Он откроет её и сразу войдёт в свой Telegram по QR-коду или номеру — без api_id и прочего.</div>
+    <input readonly value="${esc(link)}" style="font-size:.8em"><div class="hint" style="margin-top:.5em;color:var(--dim)">На iPhone: открыть ссылку в Safari → «Поделиться» → «На экран Домой».</div>`;
+  const r = await modal("🔗 Ссылка для друга", d, [["Закрыть", null], ["📋 Скопировать", true]]);
+  if (r) { try { await navigator.clipboard.writeText(link); toast("Ссылка скопирована"); } catch { toast("Выдели ссылку и скопируй вручную"); } }
+}
+function helpDialog() {
+  return info("Как пользоваться", "☰ — все функции\n👻 — призрак (вкл/выкл)\nДолгое нажатие на сообщение — ответить, копировать, вслух, перевести, проверить, удалить\nДолгое нажатие на чат — скрыть / прочитать\n🎙 — голосовое с эффектом (☰ → Изменение голоса)\n/help — команды\n\nУстановить как приложение: в Safari кнопка «Поделиться» → «На экран Домой».");
+}
+
+// ---------- замок ----------
+async function pinHash(pin, salt) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(salt), iterations: 200000, hash: "SHA-256" }, k, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// ---------- биометрия (Face ID / Touch ID / отпечаток / Windows Hello) через WebAuthn ----------
+const bioName = () => /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "Face ID / Touch ID" : /Android/.test(navigator.userAgent) ? "отпечаток / лицо" : /Windows/.test(navigator.userAgent) ? "Windows Hello" : "биометрию";
+async function bioAvailable() {
+  try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; }
+}
+async function bioEnroll() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "VortexGram" },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "VortexGram — замок", displayName: "VortexGram" },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+    timeout: 60000, attestation: "none" } });
+  S.bioId = b64u(cred.rawId); save();
+}
+async function bioCheck() {
+  if (!S.bioId) return false;
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: "required", timeout: 60000,
+    allowCredentials: [{ type: "public-key", id: unb64u(S.bioId), transports: ["internal", "hybrid"] }] } });
+  // устройство подтвердило именно владельца (флаг UV в ответе)
+  const ad = new Uint8Array(a?.response?.authenticatorData || []);
+  return !!a && b64u(a.rawId) === S.bioId && ad.length > 32 && (ad[32] & 0x04) !== 0;
+}
+
+// ---------- детектор подглядывающих: фронтальная камера считает лица, ИИ прямо на устройстве ----------
+let spy = null;
+async function spyStart(L) {
+  spyStop();
+  const me2 = spy = { on: true };
+  try {
+    const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    if (!me2.on) return st.getTracks().forEach((t) => t.stop());
+    // просим камеру саму подстраивать выдержку под темноту (если умеет)
+    try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
+    const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.2.0"));
+    const fd = await M.loadFace();
+    const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
+    me2.st = st; let lastTs = 0, seen = 0, hits = 0;
+    me2.t = setInterval(() => {
+      if (v.readyState < 2) return;
+      cv.height = Math.round(320 * (v.videoHeight || 240) / (v.videoWidth || 320));
+      cx.drawImage(v, 0, 0, cv.width, cv.height);
+      const ll = M.lowLight(cx, cv.width, cv.height); // ночной режим: кадр для ИИ осветляется
+      const dark = ll.mean < 85;
+      L.classList.toggle("spynight", dark);
+      L.classList.toggle("spylight", ll.mean < 40 && S.spyLight !== false); // совсем темно — экран светит краями, как вспышка
+      let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
+      let n = 0; try { n = (fd.detectForVideo(cv, ts).detections || []).filter((d) => (d.categories?.[0]?.score ?? 1) > (dark ? 0.38 : 0.5)).length; } catch { return; }
+      hits = n > 1 ? hits + 1 : 0;
+      if (hits >= (dark ? 2 : 1)) seen = 4; else seen = Math.max(0, seen - 1); // в темноте нужно 2 кадра подряд — шум не даст ложных срабатываний
+      L.classList.toggle("spy", seen > 0);
+    }, 300);
+  } catch (e) { console.warn("spy", e); }
+}
+function spyStop() { if (!spy) return; spy.on = false; clearInterval(spy.t); spy.st?.getTracks().forEach((t) => t.stop()); $("#lock")?.classList.remove("spy", "spynight", "spylight"); spy = null; }
+const realGUMorNative = (c) => (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))(c);
+
+// ---------- шторка: в переключателе приложений и при уходе с экрана переписка размыта ----------
+function shieldOn(on) { document.body.classList.toggle("shielded", !!(on && S.shield)); }
+document.addEventListener("visibilitychange", () => shieldOn(document.hidden));
+// на iPad/телефоне «потеря фокуса» = переключатель приложений; на компьютере — просто клик в другое окно, там не прячу
+if (matchMedia("(pointer: coarse)").matches) { window.addEventListener("blur", () => { if (!PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
+window.addEventListener("pagehide", () => shieldOn(true));
+
+
+// ---------- код восстановления ----------
+function showRecoveryCode(code, migrated = false) {
+  const d = document.createElement("div");
+  d.innerHTML = `${migrated ? '<div class="hint" style="margin-bottom:.5em">Твой пароль теперь защищает зашифрованный сейф.</div>' : ""}
+    <div>Это <b>код восстановления</b>. Только им можно открыть VortexGram, если забудешь пароль.</div>
+    <div style="font:700 1.35em/1.6 ui-monospace,monospace;letter-spacing:.06em;text-align:center;margin:.7em 0;padding:.5em;border-radius:12px;background:#ffffff12;user-select:all">${esc(code)}</div>
+    <div class="hint">• Запиши его <b>на бумаге</b> и спрячь дома. Не фотографируй и не отправляй никому, даже себе в «Избранное».<br>
+    • Я его не храню: потеряешь и пароль, и код — данные VortexGram на этом устройстве не откроет <b>никто</b>, даже сервисный центр.<br>
+    • Сам аккаунт Telegram не пропадёт: войдёшь заново по номеру или QR.</div>
+    <label class="ck" style="margin-top:.6em"><input type="checkbox" id="rcok"><span>Я записал код</span></label>`;
+  const btn = [["Готово", true]];
+  const p = modal("🔑 Код восстановления", d, btn);
+  const ok = d.closest(".modal")?.querySelector(".btns .main"); if (ok) { ok.disabled = true; d.querySelector("#rcok").onchange = (e) => { ok.disabled = !e.target.checked; }; }
+  return p;
+}
+
+// ---------- места и уровни доверия ----------
+const ZONE_LEVELS = {
+  home: { name: "🏠 Дом", desc: "всё: пароль с любой клавиатуры, кнопки, биометрия" },
+  work: { name: "💼 Работа / учёба", desc: "пароль только на защитной клавиатуре + биометрия" },
+  trusted: { name: "🤝 Знакомое место", desc: "защитные кнопки (цифры) + биометрия" },
+};
+const distM = (a, b) => { const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+function herePos(timeout = 6000) {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), () => ok(null), { enableHighAccuracy: true, timeout, maximumAge: 30000 });
+  });
+}
+// где я сейчас: дом/работа/знакомое место или «чужое место»
+async function currentZone() {
+  if (!S.zones?.length) return { level: "home", name: "" }; // места не заданы — как раньше
+  const p = await herePos(); if (!p) return { level: "public", name: "место не определено" };
+  for (const z of S.zones) { const d = distM(p, z); if (d + Math.min(p.acc, 150) <= z.r) return { level: z.level, name: z.name }; }
+  return { level: "public", name: "чужое место" };
+}
+async function zonesDialog() {
+  const d = document.createElement("div");
+  const draw = () => {
+    d.innerHTML = `<button id="zadd" style="width:100%;font-size:1.25em;padding:.9em;margin-bottom:.6em;background:#2b7fff;color:#fff;border-radius:14px">📍 Отметить место, где я сейчас</button>
+      <div style="margin-bottom:.4em">Какое это место: <select id="zlev" style="width:auto">${Object.entries(ZONE_LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join("")}</select></div>
+      <div style="margin-bottom:.6em">Радиус: <select id="zr" style="width:auto"><option value="60">60 м — одна квартира/дом</option><option value="120" selected>120 м — дом и двор</option><option value="300">300 м — кампус, офис</option></select></div>
+      <div><b>Мои места:</b></div><div id="zl" style="margin:.4em 0 .8em"></div>
+      <div class="hint">Отметь места, где ты бываешь чаще всего. Чем «чужее» место, тем меньше способов войти:<br>
+      ${Object.values(ZONE_LEVELS).map((l) => `<b>${l.name}</b> — ${l.desc}`).join("<br>")}<br><b>🌍 Все остальные места</b> — только Face ID / Touch ID (пароль вообще не показывается).</div>
+`;
+    const zl = d.querySelector("#zl");
+    (S.zones || []).forEach((z, i) => { const r = document.createElement("div"); r.className = "row";
+      r.innerHTML = `<span style="flex:1">${ZONE_LEVELS[z.level]?.name || z.level} · ${esc(z.name)} · ${z.r} м</span><button class="flat">🗑</button>`;
+      r.querySelector("button").onclick = () => { S.zones.splice(i, 1); save(); draw(); }; zl.append(r); });
+    if (!S.zones?.length) zl.innerHTML = '<div class="hint" style="color:#ff8a65">❗ Мест пока нет. Выбор «Дом» и «120 м» выше — это только настройка, место ещё НЕ отмечено. Нажми синюю кнопку 📍.</div>';
+    d.querySelector("#zadd").onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = "Определяю место… (стой на месте)";
+      const pts = []; for (let i = 0; i < 3; i++) { const p = await herePos(10000); if (p) pts.push(p); }
+      if (!pts.length) { toast("iPad не дал геолокацию: Настройки → Конфиденциальность → Службы геолокации → Safari → «При использовании» + «Точная геопозиция»"); return draw(); }
+      const best = pts.sort((a, b) => a.acc - b.acc)[0];
+      const lvl = d.querySelector("#zlev").value, nm = (await ask("Название места", "Например: Дом, Универ", { value: ZONE_LEVELS[lvl].name.replace(/^\S+\s/, "") })) || "Место";
+      S.zones = S.zones || []; S.zones.push({ level: lvl, name: nm.trim(), lat: best.lat, lon: best.lon, r: Math.max(+d.querySelector("#zr").value, Math.round(best.acc)) }); save();
+      toast(`📍 «${nm}» отмечено (точность ${Math.round(best.acc)} м)`); draw();
+    };
+  };
+  draw();
+  if (S.zones?.length && !S.bioId) toast("Совет: включи Face ID / Touch ID — в чужих местах войти можно будет только им");
+  return modal("📍 Места и доверие", d, [["Готово", true]]);
+}
+
+// ---------- экран блокировки с защитой от подсматривания ----------
+let lockBusy = null, pinFails = 0, pinBlockUntil = 0;
+function lockScreen() {
+  if (lockBusy) return lockBusy;
+  lockBusy = new Promise((ok) => {
+    const L = $("#lock"); L.classList.remove("hidden");
+    L.classList.toggle("peek", !!S.antiPeek);
+    let typed = "";
+    const pad = $("#lockpad"), txt = $("#pin"), st = $("#lockst"), dots = $("#lockdots");
+    const digits = S.pinLen > 0; // старый пароль неизвестного вида — обычное поле
+    pad.classList.toggle("hidden", !digits);
+    const done = () => { spyStop(); L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
+    if (S.spyDetect) spyStart(L);
+    const pulse = () => { // длину PIN не показываю — только «вспышка» на каждое нажатие
+      dots.classList.remove("blink"); void dots.offsetWidth; dots.classList.add("blink");
+      dots.textContent = typed ? "•".repeat(3 + Math.floor(Math.random() * 4)) : "";
+    };
+    const check = async (v) => {
+      if (Date.now() < pinBlockUntil) { st.textContent = `Подожди ${Math.ceil((pinBlockUntil - Date.now()) / 1000)} с`; return; }
+      st.textContent = "Проверяю…";
+      if (vaultMeta() ? await vaultOpenWith("pw", v) : (await pinHash(v, S.pinSalt)) === S.pinHash) {
+        pinFails = 0; st.textContent = "";
+        if (!vaultMeta()) { const code = await vaultCreate(v); S.pinHash = ""; save(); setTimeout(() => showRecoveryCode(code, true), 800); } // переход старого PIN на сейф
+        return done();
+      }
+      pinFails++; typed = ""; txt.value = ""; pulse(); navigator.vibrate?.([60, 40, 60]);
+      { const m = vaultMeta(); if (m) { m.fails = (m.fails || 0) + 1; vaultSet(m);
+        const left = (S.wipeAfter || 10) - m.fails;
+        if (S.wipeAfter && left <= 0) { st.textContent = "Стираю данные…"; await wipeEverything(); alert("VortexGram: превышено число попыток. Все данные приложения на этом устройстве стёрты."); return location.reload(); }
+        if (S.wipeAfter && left <= 3) st.dataset.warn = `⚠️ Осталось попыток до стирания: ${left}`; else delete st.dataset.warn; } }
+      L.classList.remove("shake"); void L.offsetWidth; L.classList.add("shake");
+      if (pinFails >= 5) { pinBlockUntil = Date.now() + 30000 * (pinFails - 4); st.textContent = "Много ошибок — подожди 30 с"; }
+      else st.textContent = "Неверно" + (st.dataset.warn ? " · " + st.dataset.warn : "");
+      if (digits) buildPad(); else if (!sysMode) buildKb();
+    };
+    const buildPad = () => {
+      // кнопки каждый раз в новом порядке: по движению пальца не угадать цифры
+      const nums = [..."0123456789"]; if (S.antiPeek) for (let i = nums.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [nums[i], nums[j]] = [nums[j], nums[i]]; }
+      const order = S.antiPeek ? nums : [..."123456789", "0"];
+      pad.innerHTML = "";
+      order.forEach((n, i) => {
+        if (i === 9) pad.append(mk("⌫", "fn", () => { typed = typed.slice(0, -1); pulse(); }));
+        pad.append(mk(n, "", () => {
+          typed += n; pulse(); navigator.vibrate?.(8);
+          if (S.pinLen && typed.length >= S.pinLen) return check(typed);
+          if (S.antiPeek) buildPad(); // после КАЖДОГО нажатия цифры меняются местами — по движению пальца ничего не понять
+        }));
+      });
+      pad.append(mk("✓", "fn ok", () => typed && check(typed)));
+    };
+    const mk = (label, cls, fn) => { const b = document.createElement("button"); b.className = "kp " + cls; b.textContent = label; b.type = "button";
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); fn(); }); return b; };
+    // пароль с буквами: своя защитная клавиатура (без всплывающих букв и подсветки) или системная — для автозаполнения из «Паролей»
+    const kb = $("#lockkb"), sysBtn = $("#locksys");
+    let lang = /[а-яё]/i.test(navigator.language) ? "ru" : "en", shift = false, sysMode = !S.antiPeek;
+    const ROWS = { en: ["qwertyuiop", "asdfghjkl", "zxcvbnm"], ru: ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"], num: ["1234567890", "-_.@#$%&*!", "?+=/:;,'\""] };
+    const buildKb = () => {
+      kb.innerHTML = "";
+      ROWS[lang].forEach((row, ri) => {
+        const r = document.createElement("div"); r.className = "kbrow";
+        if (ri === 2) r.append(mk(shift ? "⬆︎" : "⇧", "fn" + (shift ? " on" : ""), () => { shift = !shift; buildKb(); }));
+        for (const ch of row) { const c = shift ? ch.toUpperCase() : ch; r.append(mk(c, "", () => { typed += c; if (shift) { shift = false; buildKb(); } pulse(); navigator.vibrate?.(8); })); }
+        if (ri === 2) r.append(mk("⌫", "fn", () => { typed = typed.slice(0, -1); pulse(); }));
+        kb.append(r);
+      });
+      const r = document.createElement("div"); r.className = "kbrow";
+      r.append(mk(lang === "num" ? "abc" : "123", "fn", () => { lang = lang === "num" ? (/[а-яё]/i.test(navigator.language) ? "ru" : "en") : "num"; buildKb(); }));
+      r.append(mk(lang === "ru" ? "EN" : "RU", "fn", () => { lang = lang === "ru" ? "en" : "ru"; buildKb(); }));
+      r.append(mk("пробел", "fn wide", () => { typed += " "; pulse(); }));
+      r.append(mk("✓", "fn ok", () => typed && check(typed)));
+      kb.append(r);
+    };
+    let zone = S.zones?.length ? "wait" : "home"; // пока место не определено — только биометрия
+    const applyMode = () => {
+      const bioOnly = (zone === "public" || zone === "wait") && !!S.bioId;
+      L.classList.toggle("bioonly", bioOnly);
+      if (zone !== "home") sysMode = false; // обычная клавиатура и автозаполнение — только дома
+      kb.classList.toggle("hidden", digits || sysMode); txt.classList.toggle("hidden", digits || !sysMode); $("#unlock").classList.toggle("hidden", digits || !sysMode);
+      sysBtn.classList.toggle("hidden", digits || !S.antiPeek || zone !== "home");
+      $("#lockforgot").classList.toggle("hidden", !vaultMeta() || !["home", "work"].includes(zone));
+      L.classList.toggle("peek", !!S.antiPeek || zone !== "home");
+      $("#lockzone").textContent = zone === "wait" ? "📍 Определяю, где ты…" : zone === "public" ? (S.bioId ? "🌍 Чужое место — вход только через " + bioName() : "🌍 Чужое место — будь осторожен с паролем") : zone === "home" && !S.zones?.length ? "" : "📍 " + (ZONE_LEVELS[zone]?.name || "");
+      sysBtn.textContent = sysMode ? "🛡 Защитная клавиатура" : "⌨️ Обычная клавиатура / 🔑 автозаполнение";
+      if (!digits && sysMode) { txt.value = ""; setTimeout(() => txt.focus(), 150); } else if (!digits) { buildKb(); txt.blur(); }
+    };
+    sysBtn.onclick = () => { sysMode = !sysMode; typed = ""; pulse(); applyMode(); };
+    if (digits) buildPad();
+    applyMode();
+    txt.onkeydown = null;
+    if (!txt.dataset.bound) { txt.dataset.bound = 1; txt.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#unlock").click(); } }); }
+    $("#unlock").onclick = () => check(txt.value);
+    $("#peektog").onclick = () => L.classList.toggle("peek");
+    const bio = $("#lockbio");
+    bio.classList.toggle("hidden", !S.bioId);
+    bio.textContent = "🔓 Войти через " + bioName();
+    bio.onclick = async () => { spyStop(); try { if (vaultMeta() ? await vaultBioOpen() : await bioCheck()) done(); else st.textContent = "Не получилось — введи пароль"; } catch (e) { st.textContent = e?.name === "NotAllowedError" ? "Отменено — можно ввести пароль" : "Биометрия недоступна — введи пароль"; } };
+    // на компьютерах и Android биометрию можно предложить сразу; на iPhone/iPad Apple требует нажатие кнопки
+    if (S.bioId && !isIOS) setTimeout(() => bio.click(), 300);
+    if (zone === "wait") currentZone().then((z) => { zone = z.level; applyMode(); });
+    // забыл пароль: код восстановления (только дома или на работе — в чужом месте его не вводят)
+    $("#lockforgot").onclick = async () => {
+      spyStop();
+      const code = await ask("🔑 Код восстановления", "Впиши код из 25 знаков, который ты записал (дефисы можно не ставить):");
+      if (!code) return;
+      st.textContent = "Проверяю код…";
+      if (await vaultOpenWith("rc", code)) {
+        const np = await ask("Новый пароль", "Придумай новый пароль для VortexGram:", { password: true });
+        if (np) { await vaultChangePassword(np); S.pinLen = /^\d+$/.test(np) ? np.length : 0; S.pinDigits = /^\d+$/.test(np); save(); toast("🔒 Пароль изменён"); }
+        return done();
+      }
+      const m = vaultMeta(); m.fails = (m.fails || 0) + 1; vaultSet(m);
+      st.textContent = "Код не подошёл";
+      if (S.wipeAfter && m.fails >= S.wipeAfter) { await wipeEverything(); alert("VortexGram: превышено число попыток. Все данные приложения на этом устройстве стёрты."); location.reload(); }
+    };
+    pulse(); st.textContent = "";
+  });
+  return lockBusy;
+}
+function lockNow() { if (!S.pinHash && !vaultMeta()) return toast("Сначала задай пароль: ☰ → Уведомления и звук → Замок"); lockScreen(); }
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) clearBadge();
+  if (document.hidden) hiddenAt = Date.now();
+  else if ((S.pinHash || vaultMeta()) && S.autolockMin && Date.now() - hiddenAt > S.autolockMin * 60000 && hiddenAt) lockScreen();
+});
+
+// ---------- привязка кнопок ----------
+function bindUI() {
+  $("#search").oninput = renderChats;
+  $("#ghostbtn").onclick = () => setGhost(!S.ghost);
+  $("#torbtn").onclick = torDialog;
+  if (S.torWatch) { torCheck(); setInterval(() => { if (!document.hidden) torCheck(); }, 180000); document.addEventListener("visibilitychange", () => { if (!document.hidden) torCheck(); }); }
+  $("#back").onclick = () => { document.body.classList.remove("inchat"); current = null; renderChats(); };
+  $("#send").onclick = sendText;
+  $("#input").addEventListener("input", onTyping);
+  $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); sendText(); } });
+  $("#attach").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    ["🖼 Фото, видео или файл" + (S.stripMeta ? " (без метаданных)" : ""), () => $("#filepick").click()],
+    ["📍 Геолокация с маскировкой", locationDialog],
+  ]);
+  $("#filepick").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length && current) sendFiles(f); };
+  $("#mic").onclick = toggleRecord;
+  $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rec) stopRecord(false); });
+  $("#callbtn").onclick = () => current?.isUser ? phoneCall(current) : voiceChat(current);
+  $("#vcallbtn").onclick = () => current?.isUser ? phoneCall(current, true) : voiceChat(current, true);
+  if (isBot) { $("#callbtn").classList.add("hidden"); $("#vcallbtn").classList.add("hidden"); }
+  $("#chatmenu").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    current?.isUser ? ["📞 Позвонить (со сменой голоса)", () => phoneCall(current)] : ["🎙 Голосовой чат (со сменой голоса)", () => voiceChat(current)],
+    current?.isUser ? ["📹 Видеозвонок (фон скрыт)", () => phoneCall(current, true)] : ["📹 Видеочат (фон скрыт)", () => voiceChat(current, true)],
+    ["📰 ИИ-пересказ чата", summarize],
+    ["🔊 Прочитать последнее сообщение", async () => { const [m] = await client.getMessages(current.entity, { limit: 1 }); if (m?.message) speak(m.message); }],
+    ["✔ Прочитать (даже в призраке)", () => markRead(current, true)],
+    ["🔄 Обновить", () => openChat(current)],
+  ]);
+  $("#menubtn").onclick = (e) => popMenu(e.clientX, e.clientY, [
+    [(S.ghost ? "✅ " : "") + "👻 Призрак", () => setGhost(!S.ghost)],
+    ["🧅 Tor — скрыть IP", torDialog],
+    ["🔒 Приватность и защита", privacyDialog],
+    ["🎭 Изменение голоса", voiceDialog],
+    ["🤖 Автоответы", rulesDialog],
+    ["🗑 Удалённые сообщения", deletedDialog],
+    ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
+    ["⚙ Настройки и размер текста", settingsDialog],
+    ["🔔 Уведомления и звук", privacyDialog],
+    ["📋 Журнал последнего звонка", showCallLog],
+    ["👥 Аккаунты и боты", settingsDialog],
+    ["🔗 Ссылка для друга", inviteDialog],
+    ["🔐 Заблокировать сейчас", lockNow],
+    ["⬆️ Обновления", () => checkUpdates(true)],
+    ["❓ Помощь", helpDialog],
+  ]);
+  setInterval(() => { if (!document.hidden) loadChats().catch(() => {}); }, 120000);
+  setTimeout(() => checkUpdates(false), 4000);
+  setInterval(() => { if (!document.hidden) checkUpdates(false); }, 30 * 60 * 1000);
+}
+
+boot().catch((e) => { console.error(e); info("Ошибка", String(e.message || e)); });
+
+
+// ================= система обновлений =================
+// versions.json в корне сайта: для каждого канала — своя версия и список нового.
+// Планшеты/телефоны (mobile) получают обновление первыми; ПК/ноутбуки (desktop) — когда выпущено для них:
+// программа на ПК открывает «замороженную» копию releases/<версия>/, и по кнопке «Обновить» переходит на новую.
+const verNum = (v) => String(v || "0").split(".").map((x) => parseInt(x, 10) || 0);
+const verNewer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let updShown = "";
+async function fetchVersions() {
+  const r = await fetch(ROOT + "versions.json?t=" + Date.now(), { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+async function checkUpdates(manual) {
+  let V;
+  try { V = await fetchVersions(); } catch (e) { if (manual) info("⬆️ Обновления", "Не удалось проверить обновления — нет интернета?\n\nТвоя версия: " + APP_VERSION); return; }
+  const ch = V.channels?.[CHANNEL] || {};
+  const newer = ch.version && verNewer(ch.version, APP_VERSION);
+  if (!newer) {
+    if (manual) {
+      const other = V.channels?.[CHANNEL === "desktop" ? "mobile" : "desktop"];
+      info("⬆️ Обновления", `✅ У тебя последняя версия: ${APP_VERSION}\nУстройство: ${CHANNEL === "desktop" ? "💻 ПК / ноутбук" : "📱 планшет / телефон"}` +
+        (CHANNEL === "desktop" && other?.version && verNewer(other.version, APP_VERSION) ? `\n\nНа планшетах уже ${other.version} — для ПК обновление скоро выйдет.` : ""));
+    }
+    return;
+  }
+  if (!manual && updShown === ch.version) return;
+  updShown = ch.version;
+  if (!manual && (PC || GC)) { toast(`⬆️ Доступно обновление ${ch.version} — после звонка: ☰ → Обновления`, 5000); return; }
+  const d = document.createElement("div");
+  const notes = (ch.notes || []).map((n) => `<li>${esc(n)}</li>`).join("");
+  d.innerHTML = `<div style="font-size:1.15em;margin-bottom:.4em">Новая версия <b>${esc(ch.version)}</b> <span class="hint">(у тебя ${APP_VERSION})</span></div>
+    ${notes ? `<div><b>Что нового:</b></div><ul style="margin:.3em 0 .6em 1.1em;padding:0;line-height:1.5">${notes}</ul>` : ""}
+    <div class="hint">Вход, чаты, пароль и настройки сохранятся. Обновление займёт пару секунд.</div>`;
+  const go = await modal("⬆️ Доступно обновление", d, [["Позже", null], ["⬆️ Обновить", true]]);
+  if (go) applyUpdate(ch.version);
+}
+async function applyUpdate(ver) {
+  toast("⬆️ Обновляю…", 8000);
+  try { const reg = await navigator.serviceWorker?.getRegistration(ROOT); await reg?.update(); } catch {}
+  try { const keys = await caches.keys(); await Promise.all(keys.filter((k) => k !== "vg-badge").map((k) => caches.delete(k))); } catch {}
+  if (CHANNEL === "desktop") location.href = ROOT + "releases/" + encodeURIComponent(ver) + "/"; // программа запомнит новую версию
+  else location.reload();
+}
