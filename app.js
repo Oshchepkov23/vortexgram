@@ -1,8 +1,8 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.0.0";
-import * as P from "./privacy.js?v=5.0.0";
+import * as V from "./voice.js?v=5.0.1";
+import * as P from "./privacy.js?v=5.0.1";
 
-const TG_URL = "./vendor/telegram.js?v=5.0.0";
+const TG_URL = "./vendor/telegram.js?v=5.0.1";
 // Встроенные данные приложения (api_id/api_hash владельца). Заполнены — друзьям ничего вводить не надо.
 const BUILTIN_API = { id: "", hash: "" };
 let TG = null; // модуль GramJS
@@ -991,7 +991,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.0.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.0.1");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1013,7 +1013,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.0.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.0.1");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1022,7 +1022,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.0.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.0.1"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1124,7 +1124,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.0.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.0.1");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1841,7 +1841,7 @@ async function spyStart(L) {
     const st = await realGUMorNative({ video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
     if (!me2.on) return st.getTracks().forEach((t) => t.stop());
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.0.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.0.1"));
     const fd = await M.loadFace();
     me2.st = st; let lastTs = 0, seen = 0;
     me2.t = setInterval(() => {
@@ -1904,22 +1904,22 @@ async function currentZone() {
 async function zonesDialog() {
   const d = document.createElement("div");
   const draw = () => {
-    d.innerHTML = `<div class="hint">Отметь места, где ты бываешь чаще всего. Чем «чужее» место, тем меньше способов войти:<br>
+    d.innerHTML = `<button id="zadd" style="width:100%;font-size:1.25em;padding:.9em;margin-bottom:.6em;background:#2b7fff;color:#fff;border-radius:14px">📍 Отметить место, где я сейчас</button>
+      <div style="margin-bottom:.4em">Какое это место: <select id="zlev" style="width:auto">${Object.entries(ZONE_LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join("")}</select></div>
+      <div style="margin-bottom:.6em">Радиус: <select id="zr" style="width:auto"><option value="60">60 м — одна квартира/дом</option><option value="120" selected>120 м — дом и двор</option><option value="300">300 м — кампус, офис</option></select></div>
+      <div><b>Мои места:</b></div><div id="zl" style="margin:.4em 0 .8em"></div>
+      <div class="hint">Отметь места, где ты бываешь чаще всего. Чем «чужее» место, тем меньше способов войти:<br>
       ${Object.values(ZONE_LEVELS).map((l) => `<b>${l.name}</b> — ${l.desc}`).join("<br>")}<br><b>🌍 Все остальные места</b> — только Face ID / Touch ID (пароль вообще не показывается).</div>
-      <div id="zl" style="margin:.6em 0"></div>
-      <div><b>Добавить место, где я сейчас:</b></div>
-      <select id="zlev">${Object.entries(ZONE_LEVELS).map(([k, l]) => `<option value="${k}">${l.name}</option>`).join("")}</select>
-      <div style="margin-top:.4em">Радиус: <select id="zr" style="width:auto"><option value="60">60 м — одна квартира/дом</option><option value="120" selected>120 м — дом и двор</option><option value="300">300 м — кампус, офис</option></select></div>
-      <button id="zadd" style="margin-top:.5em">📍 Отметить это место</button>`;
+`;
     const zl = d.querySelector("#zl");
     (S.zones || []).forEach((z, i) => { const r = document.createElement("div"); r.className = "row";
       r.innerHTML = `<span style="flex:1">${ZONE_LEVELS[z.level]?.name || z.level} · ${esc(z.name)} · ${z.r} м</span><button class="flat">🗑</button>`;
       r.querySelector("button").onclick = () => { S.zones.splice(i, 1); save(); draw(); }; zl.append(r); });
-    if (!S.zones?.length) zl.innerHTML = '<div class="hint">Мест пока нет — сейчас вход работает везде одинаково.</div>';
+    if (!S.zones?.length) zl.innerHTML = '<div class="hint" style="color:#ff8a65">❗ Мест пока нет. Выбор «Дом» и «120 м» выше — это только настройка, место ещё НЕ отмечено. Нажми синюю кнопку 📍.</div>';
     d.querySelector("#zadd").onclick = async (e) => {
       e.target.disabled = true; e.target.textContent = "Определяю место… (стой на месте)";
       const pts = []; for (let i = 0; i < 3; i++) { const p = await herePos(10000); if (p) pts.push(p); }
-      if (!pts.length) { toast("Не удалось узнать место — разреши геолокацию"); return draw(); }
+      if (!pts.length) { toast("iPad не дал геолокацию: Настройки → Конфиденциальность → Службы геолокации → Safari → «При использовании» + «Точная геопозиция»"); return draw(); }
       const best = pts.sort((a, b) => a.acc - b.acc)[0];
       const lvl = d.querySelector("#zlev").value, nm = (await ask("Название места", "Например: Дом, Универ", { value: ZONE_LEVELS[lvl].name.replace(/^\S+\s/, "") })) || "Место";
       S.zones = S.zones || []; S.zones.push({ level: lvl, name: nm.trim(), lat: best.lat, lon: best.lon, r: Math.max(+d.querySelector("#zr").value, Math.round(best.acc)) }); save();
