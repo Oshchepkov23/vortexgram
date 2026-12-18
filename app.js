@@ -1,10 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.8.3";
-import * as P from "./privacy.js?v=5.8.3";
+import * as V from "./voice.js?v=5.9.0";
+import * as P from "./privacy.js?v=5.9.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.9.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.8.3";
+const TG_URL = "./vendor/telegram.js?v=5.9.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.8.3";
+const APP_VERSION = "5.9.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -40,6 +41,7 @@ if (CHANNEL === "desktop") document.body.classList.add("desk");
 function applyLook() {
   document.documentElement.style.setProperty("--fs", S.fontSize + "px");
   document.body.classList.toggle("contrast", !!S.contrast);
+  applyTheme(S.theme || "classic");
   $("#ghostbtn").style.opacity = S.ghost ? 1 : 0.35;
 }
 
@@ -1020,7 +1022,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.8.3");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.9.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1049,7 +1051,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.8.3");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.9.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1058,7 +1060,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.8.3"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.9.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1191,7 +1193,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.8.3");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.9.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1922,7 +1924,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.8.3"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.9.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2212,6 +2214,7 @@ function bindUI() {
     ["🤖 Автоответы", rulesDialog],
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
+    ["🎨 Темы оформления (100)", themeDialog],
     ["⚙ Настройки и размер текста", settingsDialog],
     ["🔔 Уведомления и звук", privacyDialog],
     ["📋 Журнал последнего звонка", showCallLog],
@@ -2297,7 +2300,7 @@ async function animateTo(ui, from, to, ms, stage) { const n = Math.max(1, Math.r
 async function applyUpdate(ver) {
   const ui = updScreen(`⬆️ Обновление VortexGram ${ver}`);
   const base = CHANNEL === "desktop" ? ROOT + "releases/" + encodeURIComponent(ver) + "/" : ROOT;
-  const files = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js"].map((f) => base + f + (f === "index.html" ? "" : "?v=" + ver));
+  const files = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js"].map((f) => base + f + (f === "index.html" ? "" : "?v=" + ver));
   await animateTo(ui, 0, 4, 600, "🔎 Проверяю обновление…");
   // скачиваю по-настоящему, со счётом байтов
   let got = 0; const total = 1.6e6;
@@ -2321,7 +2324,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.8.3" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.9.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2390,7 +2393,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.8.3");
+  RXmod = RXmod || await import("./relax.js?v=5.9.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2539,4 +2542,33 @@ function startCallWatch() {
     if (n === 9 && ds === 0) toast("🎙 Твой голос не уходит — проверь доступ к микрофону (☰ → 📋 Журнал звонка)", 5000);
     if (n === 9 && dr === 0) toast("🔇 От собеседника не приходит звук — возможно, слабая сеть", 5000);
   }, 2000);
+}
+
+
+// ================= 🎨 Темы оформления =================
+function themeTile(t) {
+  const v = t.v;
+  return `<button class="thm${(S.theme || "classic") === t.id ? " on" : ""}" data-id="${t.id}" title="${esc(t.name)}">
+    <div class="thp" style="background:${t.wall.replace(/"/g, "&quot;")};background-color:${v.bg}">
+      <i style="background:${v.in};color:${v.fg}">Привет!</i><i class="o" style="background:${v.out};color:${v.fg}">Как дела?</i>
+      <b style="background:${v.acc}"></b></div>
+    <span>${t.emoji} ${esc(t.name)}</span></button>`;
+}
+async function themeDialog() {
+  const d = document.createElement("div");
+  const old = S.theme || "classic", oldC = S.contrast;
+  d.innerHTML = `<div class="thtabs"><button data-f="all" class="on">Все (${THEMES.length})</button><button data-f="dark">🌙 Тёмные</button><button data-f="light">☀️ Светлые</button><button data-f="rnd">🎲 Случайная</button></div>
+    <div class="thgrid"></div><div class="hint">Нажми на тему — она сразу применится. Обои чата и цвета сообщений меняются вместе с темой.</div>`;
+  const grid = d.querySelector(".thgrid");
+  const draw = (f) => { grid.innerHTML = THEMES.filter((t) => f === "all" || (f === "light") === t.light).map(themeTile).join(""); };
+  draw("all");
+  d.querySelectorAll(".thtabs button").forEach((b) => b.onclick = () => {
+    if (b.dataset.f === "rnd") { const t = THEMES[Math.floor(Math.random() * THEMES.length)]; pick(t.id); grid.querySelector(`[data-id="${t.id}"]`)?.scrollIntoView({ block: "center" }); return; }
+    d.querySelectorAll(".thtabs button").forEach((x) => x.classList.toggle("on", x === b)); draw(b.dataset.f);
+  });
+  const pick = (id) => { S.theme = id; S.contrast = false; applyLook(); grid.querySelectorAll(".thm").forEach((x) => x.classList.toggle("on", x.dataset.id === id)); };
+  grid.onclick = (e) => { const b = e.target.closest(".thm"); if (b) pick(b.dataset.id); };
+  const ok = await modal("🎨 Темы оформления", d, [["Отмена", null], ["Готово", true]]);
+  if (ok) { save(); toast("🎨 Тема: " + (THEMES.find((t) => t.id === S.theme)?.name || "")); }
+  else { S.theme = old; S.contrast = oldC; applyLook(); }
 }

@@ -13,7 +13,7 @@ import datetime, json, re, shutil, sys
 from pathlib import Path
 
 R = Path(__file__).resolve().parent.parent
-FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js"]
+FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js", "relax.js"]
 VJ = R / "versions.json"
 
 
