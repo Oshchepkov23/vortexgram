@@ -1062,8 +1062,9 @@ function prepareTransceiversForRemoteOffer(contents: MediaContent[]) {
 
   const hasRemoteAudio = contents.some((content) => content.type === 'audio');
   const hasRemoteVideo = contents.filter((content) => content.type === 'video').length;
-  const shouldUseSharedAudioSection = hasRemoteAudio && !state.transceivers.audio.mid;
+  const shouldUseSharedAudioSection = hasRemoteAudio && (!state.transceivers.audio.mid || canShareSendOnlyAudio());
   if (shouldUseSharedAudioSection) {
+    if (state.transceivers.audio.mid) (state as any).sharedRemoteAudio = true;
     state.transceivers.audio.direction = 'sendrecv';
   } else if (hasRemoteAudio && !setRemoteTransceiverDirection('remoteAudio', 'audio', 'recvonly')) {
     state.transceivers.remoteAudio = state.connection.addTransceiver('audio', { direction: 'recvonly' });
@@ -1107,6 +1108,16 @@ function setRemoteTransceiverDirection(
   }
 }
 
+// VortexGram: у звонящего своя аудиосекция mid 0 уже есть, но только «отправляю» (sendonly).
+// Если звук собеседника положить в отдельную секцию, Chrome/Safari падают с «Failed to apply demuxer criteria»
+// (одинаковые payload types в секции без SSRC) — и звонящий НЕ слышит собеседника. Кладу звук в ту же секцию mid 0.
+function canShareSendOnlyAudio() {
+  if (!state) return false;
+  if ((state as any).sharedRemoteAudio) return true;
+  const a = state.transceivers.audio;
+  return Boolean(a.mid) && a.currentDirection === 'sendonly' && !state.transceivers.remoteAudio?.mid;
+}
+
 function buildRemoteContentMids(contents: MediaContent[]) {
   if (!state) {
     return {};
@@ -1115,7 +1126,7 @@ function buildRemoteContentMids(contents: MediaContent[]) {
   const [audioContent, mainVideoContent, presentationContent] = orderMediaContents(contents);
   const result: Record<string, string> = {};
   if (audioContent) {
-    result[audioContent.ssrc] = state.transceivers.audio.mid
+    result[audioContent.ssrc] = state.transceivers.audio.mid && !canShareSendOnlyAudio()
       ? (state.transceivers.remoteAudio?.mid || audioContent.ssrc) : getMediaMids().audio;
   }
   if (mainVideoContent) {
@@ -1190,7 +1201,8 @@ function buildRemoteSdp(
   const videoPayloadSource = mainVideoContent || presentationContent;
   const localMediaParameters = getLocalMediaParameters(mids);
   const remoteContentMids = state?.pendingRemoteContentMids || {};
-  const shouldUseSharedAudioSection = !isAnswer && Boolean(audioContent) && !state?.transceivers.audio.mid;
+  const shouldUseSharedAudioSection = !isAnswer && Boolean(audioContent)
+    && (!state?.transceivers.audio.mid || canShareSendOnlyAudio());
   const remoteAudioMid = shouldUseSharedAudioSection || isAnswer
     ? mids.audio : (audioContent ? remoteContentMids[audioContent.ssrc] : mids.audio);
   const remoteVideoMid = isAnswer
@@ -1566,7 +1578,9 @@ function buildP2pSdp({
     if (entry.isVideo) {
       add('a=rtcp-rsize');
     }
-    extensions.forEach(({ id, uri }) => {
+    // VortexGram: без RTP-заголовка MID — у каждой стороны свои номера секций (mid), и пакеты с чужим mid
+    // отбрасываются (собеседник не видит/не слышит). Без MID поток узнаётся по SSRC, как у официального Telegram.
+    extensions.filter(({ uri }) => !/sdes:mid|sdes:rtp-stream-id|sdes:repaired-rtp-stream-id/.test(uri)).forEach(({ id, uri }) => {
       add(`a=extmap:${id} ${uri}`);
     });
     addTransport(entry.mid);

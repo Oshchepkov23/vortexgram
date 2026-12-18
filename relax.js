@@ -141,6 +141,7 @@ export class Relax {
     await new Promise((r) => setTimeout(r, f * 1000 + 50));
     nodes.forEach((n) => { try { n.stop(); } catch {} }); mel?.stop();
     try { master.disconnect(); } catch {}
+    try { if (navigator.audioSession?.type === "playback") navigator.audioSession.type = "auto"; } catch {}
   }
 
   sleepAfter(min, onEnd) { clearTimeout(this.timer); if (min > 0) this.timer = setTimeout(async () => { await this.stop(); onEnd?.(); }, min * 60000); }
@@ -273,6 +274,7 @@ export class SleepJourney {
     await new Promise((r) => setTimeout(r, f * 1000 + 50));
     nodes.forEach((n) => { try { n.stop(); } catch {} });
     try { env.disconnect(); } catch {}
+    try { if (navigator.audioSession?.type === "playback") navigator.audioSession.type = "auto"; } catch {}
     this.onEnd?.();
   }
 }
