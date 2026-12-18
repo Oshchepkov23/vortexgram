@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: push-server
   cancel-in-progress: false
@@ -38,3 +39,8 @@ jobs:
           VG_PUSH: ${{ secrets.VG_PUSH }}
           RUN_SECONDS: "20400"
         run: node push/listener.cjs
+      - name: Следующий запуск (без пауз)
+        if: always() && steps.chk.outputs.ok == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run push.yml -R "$GITHUB_REPOSITORY" --ref main
