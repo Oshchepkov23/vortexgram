@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.13.2";
-import * as P from "./privacy.js?v=5.13.2";
-import { THEMES, applyTheme } from "./themes.js?v=5.13.2";
+import * as V from "./voice.js?v=5.14.0";
+import * as P from "./privacy.js?v=5.14.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.14.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.13.2";
+const TG_URL = "./vendor/telegram.js?v=5.14.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.13.2";
+const APP_VERSION = "5.14.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -116,7 +116,7 @@ const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (прем
 // Без пароля, кода или биометрии данные не расшифровать: ни переустановка, ни сервисный центр, ни ИИ не помогут.
 var VK = null; // ключ сейфа в памяти, пока приложение разблокировано
 var VAULT_KEY = "vg-vault";
-var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey"];
 function vaultMeta() { try { return JSON.parse(localStorage.getItem("vg-vault") || "null"); } catch { return null; } }
 function vaultSet(m) { localStorage.setItem("vg-vault", JSON.stringify(m)); }
 const te = new TextEncoder(), td = new TextDecoder();
@@ -181,7 +181,7 @@ async function loadSecrets() {
 }
 function plainCopy() { // то, что можно хранить открыто
   if (!vaultMeta()) return S;
-  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey"];
+  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey"];
   const c = { ...S, accounts: S.accounts.map((a) => ({ ...a, session: "" })) };
   for (const f of SECRET_FIELDS) delete c[f];
   return c;
@@ -948,17 +948,21 @@ async function enablePush(fromTap = false) {
   }
   try {
     const reg = await navigator.serviceWorker.ready;
-    const key = unb64u(TG_VAPID);
+    const own = !!(S.pushPub && S.pushKey), VAPID = own ? S.pushPub : TG_VAPID;
+    const key = unb64u(VAPID);
     let sub = await reg.pushManager.getSubscription();
-    if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== TG_VAPID) { await sub.unsubscribe(); sub = null; }
+    if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== VAPID) { await sub.unsubscribe(); sub = null; }
     if (!sub && !fromTap && S.push && isIOS) { // iPad сбросил подписку — заново подписаться можно только по нажатию
       setTimeout(async () => { if (await modal("🔔 Уведомления отключились", "Уведомления нужно включить заново (в обновлении исправлена подписка). Нажми «Включить снова» — это одно касание.", [["Позже", null], ["🔔 Включить снова", true]])) enablePush(true); }, 2500);
       return false;
     }
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     const j = sub.toJSON();
-    const token = JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } });
-    await client.invoke(new TG.Api.account.RegisterDevice({ tokenType: 10, token, appSandbox: false, secret: TG.Buffer.alloc(0), otherUids: [], noMuted: true }));
+    if (own) await pushCfgSync(sub); // свой push-сервер: передаю ему подписку iPad (зашифровано, через «Избранное»)
+    else {
+      const token = JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } });
+      await client.invoke(new TG.Api.account.RegisterDevice({ tokenType: 10, token, appSandbox: false, secret: TG.Buffer.alloc(0), otherUids: [], noMuted: true }));
+    }
     S.push = true; save();
     if (fromTap) toast("🔔 Уведомления включены — придут, даже когда VortexGram закрыт");
     return true;
@@ -967,6 +971,70 @@ async function enablePush(fromTap = false) {
     if (fromTap) info("🔔 Не получилось включить уведомления", String(e.message || e));
     return false;
   }
+}
+// ================= 🚀 Свой push-сервер =================
+// Telegram не всегда доставляет web push сторонним приложениям на iPad. Поэтому — свой сервер:
+// отдельная сессия Telegram слушает новые сообщения (GitHub Actions, бесплатно, круглосуточно)
+// и сразу шлёт push на iPad своим VAPID-ключом. Подписка iPad и список скрытых чатов передаются ему
+// через «Избранное» сообщением #vgpushcfg, зашифрованным AES-256-GCM (ключ знают только VortexGram и сервер).
+const PUSH_REPO = "https://github.com/Oshchepkov23/vortexgram";
+async function pushCfgSync(sub, force = false) {
+  if (!S.pushKey || !client || isBot) return;
+  const j = sub.toJSON();
+  const cfg = { sub: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }, hidden: S.hidden || [], notify: S.notifyNew !== false };
+  const sig = b64u(await crypto.subtle.digest("SHA-256", te.encode(JSON.stringify(cfg) + S.pushPub)));
+  if (!force && sig === S.pushCfgSig) return;
+  const ct = await aesEnc(await importAes(unb64u(S.pushKey)), te.encode(JSON.stringify({ ...cfg, t: Date.now() })));
+  const old = await client.getMessages("me", { search: "#vgpushcfg", limit: 10 }).catch(() => []);
+  await client.sendMessage("me", { message: "#vgpushcfg 🔔 настройки уведомлений VortexGram (зашифровано, не удаляй)\n" + ct, silent: true, linkPreview: false });
+  const ids = [...old].filter((m) => (m.message || "").startsWith("#vgpushcfg")).map((m) => m.id);
+  if (ids.length) await client.deleteMessages("me", ids, { revoke: true }).catch(() => {});
+  S.pushCfgSig = sig; save();
+}
+async function pushServerSetup() {
+  if (IS_DESKTOP) return info("🚀 Push-сервер", "На компьютере он не нужен: программа сама показывает уведомления, пока работает.");
+  if (isBot || !client) return;
+  if (S.pushKey && !(await modal("🚀 Push-сервер уже настроен", "Настроить заново? Старый ключ перестанет работать — его нужно будет заменить в GitHub.", [["Нет", false], ["Настроить заново", true]]))) return;
+  if (!(await modal("🚀 Свой push-сервер", "Уведомления будут приходить через твой бесплатный сервер на GitHub — надёжно, даже когда iPad заблокирован, параллельно с официальным Telegram.\n\nСейчас:\n1) создам отдельную сессию «VortexGram Push-сервер» (без кодов — подтвержу сам);\n2) дам ключ — его нужно один раз вставить в GitHub (покажу куда).\n\nСессию всегда можно отключить: Настройки Telegram → Устройства.", [["Отмена", false], ["Начать", true]]))) return;
+  toast("Создаю сессию для push-сервера…", 8000);
+  const { TelegramClient, sessions, extensions, Api } = TG;
+  const opts = { connectionRetries: 5, useWSS: true, deviceModel: "VortexGram Push-сервер", systemVersion: "Linux", appVersion: "1.0", langCode: "ru", systemLangCode: "ru" };
+  if (extensions?.PromisedWebSockets) opts.networkSocket = extensions.PromisedWebSockets;
+  const c2 = new TelegramClient(new sessions.StringSession(""), Number(S.apiId), S.apiHash, opts);
+  let accepted = false, err = null;
+  try {
+    await c2.connect();
+    await c2.signInUserWithQrCode({ apiId: Number(S.apiId), apiHash: S.apiHash }, {
+      qrCode: async (code) => { if (accepted) return; try { await client.invoke(new Api.auth.AcceptLoginToken({ token: code.token })); accepted = true; } catch (e) { err = e; } },
+      password: async (hint) => (await ask("Облачный пароль", "Новой сессии нужен пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : "") + ".\nОн остаётся на этом устройстве.", { password: true })) || "",
+      onError: async (e) => { err = e; return true; },
+    });
+  } catch (e) { err = err || e; }
+  if (!(await c2.checkAuthorization().catch(() => false))) { try { await c2.disconnect(); } catch { /* */ } return info("🚀 Не получилось", "Telegram не подтвердил вход новой сессии: " + String(err?.message || err || "неизвестная ошибка")); }
+  const session = c2.session.save();
+  try { await c2.disconnect(); } catch { /* */ }
+  // свой VAPID-ключ и ключ шифрования настроек
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const vapidPub = b64u(await crypto.subtle.exportKey("raw", kp.publicKey)), vapidPriv = (await crypto.subtle.exportKey("jwk", kp.privateKey)).d;
+  const key = b64u(rnd(32));
+  const blob = "VGPUSH1." + b64u(te.encode(JSON.stringify({ apiId: S.apiId, apiHash: S.apiHash, session, vapidPub, vapidPriv, key })));
+  S.pushPub = vapidPub; S.pushKey = key; S.pushCfgSig = ""; save();
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap">Осталось один раз вставить ключ в GitHub (в настройки репозитория VortexGram):
+
+1) Нажми «📋 Скопировать ключ».
+2) Нажми «🌐 Открыть GitHub» и войди в аккаунт <b>Oshchepkov23</b>.
+3) В поле <b>Name</b> впиши: <b>VG_PUSH</b>
+4) В поле <b>Secret</b> вставь ключ → «Add secret».
+5) Вернись сюда и нажми «🔔 Подключить уведомления».
+
+⚠️ Ключ = доступ к твоему Telegram. Никому его не отправляй и никуда, кроме этого поля GitHub, не вставляй.</div>
+    <div style="display:flex;gap:.5em;flex-wrap:wrap;margin-top:.6em"><button id="pcopy">📋 Скопировать ключ</button><button id="pgh">🌐 Открыть GitHub</button></div>`;
+  d.querySelector("#pcopy").onclick = async (e) => { try { await navigator.clipboard.writeText(blob); e.target.textContent = "✅ Скопировано"; } catch { await ask("Ключ", "Выдели и скопируй вручную:", { value: blob, multiline: true }); } };
+  d.querySelector("#pgh").onclick = () => window.open(PUSH_REPO + "/settings/secrets/actions/new", "_blank");
+  await modal("🚀 Push-сервер: последний шаг", d, [["🔔 Подключить уведомления", true]]);
+  const ok = await enablePush(true);
+  if (ok) info("🚀 Готово", "Сервер запустится в течение 20 минут (GitHub запускает его по расписанию) и дальше работает сам, круглосуточно.\n\nПроверка: ☰ → Настройки → «🧪 Проверить уведомления» — придёт «✅ Push-сервер работает».");
 }
 async function disablePush() {
   try {
@@ -1046,7 +1114,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.13.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.14.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1075,7 +1143,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.13.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.14.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1084,7 +1152,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.13.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.14.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1218,7 +1286,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.13.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.14.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1751,12 +1819,13 @@ function privacyDialog() {
   const nt = document.createElement("div"); nt.className = "field";
   nt.innerHTML = `<b>🔔 Когда VortexGram закрыт или iPad заблокирован</b>
     <div class="hint">Уведомления приходят через серверы Telegram, как у настоящего приложения: на экране блокировки, баннером сверху и красным счётчиком на значке.${isIOS ? " На iPad — только если VortexGram открыт с экрана «Домой»." : ""}</div>
-    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button> <button id="pushtest" style="margin-top:.4em">🧪 Проверить уведомления</button>
+    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button> <button id="pushtest" style="margin-top:.4em">🧪 Проверить уведомления</button>${IS_DESKTOP ? "" : ` <button id="pushsrv" style="margin-top:.4em">🚀 ${S.pushKey ? "Push-сервер ✅" : "Свой push-сервер (надёжно)"}</button>`}
     <div style="margin-top:.7em"><b>🎵 Звук уведомления</b> <span class="hint">(звучит в открытом приложении; у закрытого iPad играет системный звук)</span></div>
     <select id="sndsel" style="margin-top:.3em">${Object.keys(NOTIF_SOUNDS).map((n) => `<option ${n === S.notifSound ? "selected" : ""}>${n}</option>`).join("")}</select>`;
   d.append(nt);
   nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
   nt.querySelector("#pushtest").onclick = () => pushCheck();
+  nt.querySelector("#pushsrv")?.addEventListener("click", pushServerSetup);
   nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
   const pin = document.createElement("div"); pin.className = "field";
   pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${vaultMeta() || S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
@@ -1953,7 +2022,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.13.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.14.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -1984,6 +2053,7 @@ function presence(hidden) {
   try { navigator.serviceWorker?.controller?.postMessage({ type: "vis", visible: !hidden }); } catch { /* */ }
   if (!client || isBot) return;
   if (hidden || S.ghost) client.invoke(new TG.Api.account.UpdateStatus({ offline: true })).catch(() => {});
+  if (hidden && S.push && S.pushKey) navigator.serviceWorker?.ready.then((r) => r.pushManager.getSubscription()).then((sub) => sub && pushCfgSync(sub)).catch(() => {});
   else client.invoke(new TG.Api.account.UpdateStatus({ offline: false })).catch(() => {});
 }
 document.addEventListener("visibilitychange", () => presence(document.hidden));
@@ -2365,7 +2435,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.13.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.14.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2434,7 +2504,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.13.2");
+  RXmod = RXmod || await import("./relax.js?v=5.14.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2656,7 +2726,13 @@ async function pushCheck() {
   ok(!!sub && b64u(sub.options?.applicationServerKey || new ArrayBuffer(0)) === TG_VAPID, "Подписка на push есть" + (sub ? " (" + new URL(sub.endpoint).host + ")" : ""), "нажми «🔔 Включить» выше");
   let tg = false, tgErr = "";
   if (sub) { try { tg = await enablePush(true); } catch (e) { tgErr = e.message; } }
-  ok(tg, "Telegram знает, куда слать уведомления (устройство зарегистрировано)", tgErr || "нажми «🔔 Включить» выше, потом проверь снова");
+  if (S.pushKey) {
+    ok(tg, "Push-сервер получил подписку iPad (через «Избранное»)", tgErr || "нажми «🔔 Включить» выше, потом проверь снова");
+    if (tg) { try { await client.sendMessage("me", { message: "#vgpushtest", silent: true }); rows.push("🚀 Отправил проверку на твой push-сервер: в течение 10 секунд придёт «✅ Push-сервер работает».\n     Не пришло → сервер ещё не запущен (до 20 минут после настройки) или ключ VG_PUSH не вставлен в GitHub."); } catch { /* */ } }
+  } else {
+    ok(tg, "Telegram знает, куда слать уведомления (устройство зарегистрировано)", tgErr || "нажми «🔔 Включить» выше, потом проверь снова");
+    rows.push("💡 Если уведомления так и не приходят — нажми «🚀 Свой push-сервер (надёжно)» в настройках уведомлений.");
+  }
   // локальное тестовое уведомление
   let shown = false;
   try { await reg.showNotification("VortexGram — проверка", { body: "Если ты видишь это уведомление — показ работает ✅", icon: ROOT + "icon-192.png", tag: "vg-test", data: { chat: current?.key || "" } }); shown = true; } catch (e) { tgErr = e.message; }

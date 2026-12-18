@@ -1,0 +1,10 @@
+{
+  "name": "vortexgram-push",
+  "private": true,
+  "description": "Свой push-сервер VortexGram: слушает новые сообщения отдельной сессией и шлёт Web Push на iPad/iPhone",
+  "license": "MIT",
+  "dependencies": {
+    "telegram": "^2.26.22",
+    "web-push": "^3.6.7"
+  }
+}

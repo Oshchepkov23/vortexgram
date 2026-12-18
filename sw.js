@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.13.2";
-const SHELL = ["./", "index.html", "app.js?v=5.13.2", "voice.js?v=5.13.2", "privacy.js?v=5.13.2", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.13.2", "vendor/calls.js?v=5.13.2", "voice-worklet.js?v=5.13.2", "video-fx.js?v=5.13.2"];
+const V = "vg-5.14.0";
+const SHELL = ["./", "index.html", "app.js?v=5.14.0", "voice.js?v=5.14.0", "privacy.js?v=5.14.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.14.0", "vendor/calls.js?v=5.14.0", "voice-worklet.js?v=5.14.0", "video-fx.js?v=5.14.0"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
@@ -65,6 +65,16 @@ self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
     let p = {};
     try { p = e.data ? e.data.json() : {}; } catch { p = { message: e.data?.text() }; }
+    // от своего push-сервера VortexGram: { vg:1, title, body, chat }
+    if (p.vg) {
+      const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const onScreen = Date.now() - lastVisible < 7000 && clientsList.some((c) => c.visibilityState === "visible");
+      if (onScreen && !p.test) { await blink(p.title, p.body, p.chat); return; }
+      await self.registration.showNotification(p.title || "VortexGram", { body: String(p.body || "").slice(0, 220), icon: "icon-192.png", badge: "icon-192.png",
+        tag: p.test ? "vg-test" : "chat-" + p.chat + "-" + (p.id || Date.now()), data: { chat: p.chat || "" }, silent: !!p.silent, timestamp: Date.now() });
+      if (!p.test) await badge(1);
+      return;
+    }
     const d = p.data && typeof p.data === "object" ? p.data : p;
     const custom = d.custom || {}, chat = pushTarget(custom);
     if (SERVICE_KEYS.has(d.loc_key)) {

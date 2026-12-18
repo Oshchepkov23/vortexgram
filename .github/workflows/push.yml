@@ -1,0 +1,40 @@
+# Свой push-сервер VortexGram. Работает круглосуточно: каждый запуск ~5 ч 40 мин,
+# следующий уже стоит в очереди (расписание каждые 20 минут) и стартует сразу после.
+# Нужен секрет VG_PUSH (его создаёт VortexGram: ☰ → Настройки → «🚀 Свой push-сервер»).
+name: push-server
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: push-server
+  cancel-in-progress: false
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Проверка настройки
+        id: chk
+        env:
+          VG_PUSH: ${{ secrets.VG_PUSH }}
+        run: if [ -n "$VG_PUSH" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "Секрет VG_PUSH не задан — пропускаю"; fi
+      - uses: actions/checkout@v4
+        if: steps.chk.outputs.ok == '1'
+        with:
+          sparse-checkout: push
+      - uses: actions/setup-node@v4
+        if: steps.chk.outputs.ok == '1'
+        with:
+          node-version: 22
+      - name: Установка
+        if: steps.chk.outputs.ok == '1'
+        run: cd push && npm install --no-audit --no-fund --loglevel=error
+      - name: Push-сервер
+        if: steps.chk.outputs.ok == '1'
+        env:
+          VG_PUSH: ${{ secrets.VG_PUSH }}
+          RUN_SECONDS: "20400"
+        run: node push/listener.cjs
