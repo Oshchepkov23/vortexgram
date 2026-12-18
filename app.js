@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.11.0";
-import * as P from "./privacy.js?v=5.11.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.11.0";
+import * as V from "./voice.js?v=5.12.0";
+import * as P from "./privacy.js?v=5.12.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.12.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.11.0";
+const TG_URL = "./vendor/telegram.js?v=5.12.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.11.0";
+const APP_VERSION = "5.12.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -284,6 +284,7 @@ function msgKind(m) {
     if (at.some((a) => a.className === "DocumentAttributeAudio" && a.voice)) return "voice";
     if (at.some((a) => a.className === "DocumentAttributeVideo" && a.roundMessage)) return "round";
     if (at.some((a) => a.className === "DocumentAttributeSticker")) return "sticker";
+    if (at.some((a) => a.className === "DocumentAttributeAnimated")) return "gif";
     if (at.some((a) => a.className === "DocumentAttributeVideo")) return "video";
     if (at.some((a) => a.className === "DocumentAttributeAudio")) return "audio";
     return "file";
@@ -291,10 +292,15 @@ function msgKind(m) {
   if (c === "MessageMediaGeo" || c === "MessageMediaGeoLive" || c === "MessageMediaVenue") return "geo";
   if (c === "MessageMediaContact") return "contact";
   if (c === "MessageMediaPoll") return "poll";
-  if (c === "MessageMediaWebPage") return "";
+  if (c === "MessageMediaDice") return "dice";
+  if (c === "MessageMediaGame") return "game";
+  if (c === "MessageMediaInvoice") return "invoice";
+  if (c === "MessageMediaStory") return "story";
+  if (c === "MessageMediaGiveaway" || c === "MessageMediaGiveawayResults") return "giveaway";
+  if (c === "MessageMediaWebPage") return md.webpage?.className === "WebPage" ? "webpage" : "";
   return "media";
 }
-const KIND_LABEL = { photo: "🖼 Фото", voice: "🎤 Голосовое", round: "⏺ Кружок", sticker: "🙂 Стикер", video: "🎬 Видео", audio: "🎵 Аудио", file: "📎 Файл", geo: "📍 Место", contact: "👤 Контакт", poll: "📊 Опрос", media: "📎 Медиа" };
+const KIND_LABEL = { photo: "🖼 Фото", voice: "🎤 Голосовое", round: "⏺ Кружок", sticker: "🙂 Стикер", gif: "GIF", video: "🎬 Видео", audio: "🎵 Аудио", file: "📎 Файл", geo: "📍 Место", contact: "👤 Контакт", poll: "📊 Опрос", dice: "🎲 Кубик", game: "🎮 Игра", invoice: "💳 Счёт", story: "📸 История", giveaway: "🎁 Розыгрыш", webpage: "", media: "📎 Медиа" };
 function fileName(m) { const a = m.media?.document?.attributes?.find((x) => x.className === "DocumentAttributeFilename"); return a?.fileName || ""; }
 function storeKey(m) { const p = m.peerId; return p && p.className === "PeerChannel" ? `c:${p.channelId}:${m.id}` : `p:${m.id}`; }
 const chatKeyOf = (m) => String(m.chatId);
@@ -561,14 +567,17 @@ async function bubble(c, m, rec) {
   if (!out && !c.isUser) html += `<div class="from">${esc(m ? await senderName(m) : rec.from)}</div>`;
   if (m?.replyTo?.replyToMsgId) { const q = await dbGet(m.peerId?.className === "PeerChannel" ? `c:${m.peerId.channelId}:${m.replyTo.replyToMsgId}` : `p:${m.replyTo.replyToMsgId}`); html += `<div class="quote">${esc(q ? (q.text || KIND_LABEL[q.kind] || "") : "ответ на сообщение").slice(0, 90)}</div>`; }
   for (const e of rec?.edits || []) html += `<div class="was">было: ${esc(e)}</div>`;
-  if (kind) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
+  const rich = m && RICH.has(kind);
+  if (kind && kind !== "webpage" && !rich) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
+  if (rich) html += `<div class="media rich" data-kind="${kind}"></div>`;
   if (text) html += `<div class="txt">${linkify(text)}</div>`;
+  if (m && kind === "webpage") html += webCard(m.media.webpage);
   if (!out && SUSPICIOUS.test(text)) html += `<div style="color:var(--red);font-size:.8em">⚠ Похоже на мошенничество — не переходи по ссылкам и не давай коды!</div>`;
   html += `<div class="meta">${rec?.deleted ? "🗑 удалено · " : ""}${rec?.edits?.length ? "изменено · " : ""}${fmtTime(date)}</div>`;
   b.innerHTML = html;
   const dl = b.querySelector("[data-dl]");
   if (dl) dl.onclick = () => openMedia(m, kind, b, dl);
-  if (m && kind === "photo") openMedia(m, kind, b, dl, true);
+  if (rich) { if (kind === "sticker" || (kind === "dice" && !text)) { b.classList.add("stk"); row.classList.add("stkrow"); } renderRich(c, m, kind, b.querySelector(".media.rich"), b).catch((e) => console.warn("media", e)); }
   onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
   row.append(b); return row;
 }
@@ -1032,7 +1041,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.11.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.12.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1061,7 +1070,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.11.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.12.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1070,7 +1079,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.11.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.12.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1204,7 +1213,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.11.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.12.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1939,7 +1948,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.11.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.12.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2340,7 +2349,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.11.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.12.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2409,7 +2418,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.11.0");
+  RXmod = RXmod || await import("./relax.js?v=5.12.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2784,4 +2793,118 @@ async function recordingsDialog() {
   };
   await draw();
   await modal("📼 Записи звонков", d, [["Закрыть", true]]);
+}
+
+
+// ================= медиа в сообщениях: стикеры, GIF, видео, кружки, опросы, места, контакты, ссылки =================
+const RICH = new Set(["photo", "sticker", "gif", "video", "round", "file", "audio", "geo", "contact", "poll", "dice"]);
+const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + " МБ" : n > 1e3 ? Math.round(n / 1e3) + " КБ" : n + " Б";
+async function mediaUrl(m, kind, thumb) {
+  const k = storeKey(m) + (thumb ? ":t" : "");
+  let url = mediaCache.get(k); if (url) return url;
+  const doc = m.media?.document, mime = thumb ? "image/jpeg" : kind === "photo" ? "image/jpeg" : doc?.mimeType || "application/octet-stream";
+  let buf;
+  if (thumb) {
+    const th = doc?.thumbs || m.media?.photo?.sizes || [];
+    const idx = th.findIndex((t) => t.className === "PhotoSize" || t.className === "PhotoSizeProgressive");
+    if (idx < 0) return null;
+    buf = await client.downloadMedia(m, { thumb: th[idx] });
+  } else buf = await client.downloadMedia(m, {});
+  if (!buf || !buf.length) return null;
+  url = URL.createObjectURL(new Blob([buf], { type: thumb && doc?.mimeType === "image/webp" ? "image/webp" : mime })); mediaCache.set(k, url);
+  return url;
+}
+let lottieP = null;
+function loadLottie() { return lottieP || (lottieP = new Promise((ok, no) => { if (window.lottie) return ok(window.lottie); const sc = document.createElement("script"); sc.src = ROOT + "vendor/lottie.js?v=5.12.2"; sc.onload = () => ok(window.lottie); sc.onerror = no; document.head.append(sc); })); }
+const stickerObs = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => { const a = e.target._anim; if (a) e.isIntersecting ? a.play() : a.pause(); const v = e.target.querySelector?.("video"); if (v) e.isIntersecting ? v.play().catch(() => {}) : v.pause(); })) : null;
+async function renderRich(c, m, kind, box, b) {
+  const md = m.media, doc = md.document, size = Number(doc?.size ?? 0);
+  const btn = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = fn; return x; };
+  if (kind === "photo") {
+    box.innerHTML = `<div class="ph-wait">🖼</div>`;
+    const url = await mediaUrl(m, kind); if (!url) return;
+    const img = document.createElement("img"); img.src = url; img.loading = "lazy"; img.onclick = () => viewer(url, "img"); box.replaceChildren(img);
+  } else if (kind === "sticker") {
+    const mime = doc?.mimeType || "", emo = doc?.attributes?.find((a) => a.className === "DocumentAttributeSticker")?.alt || "";
+    box.innerHTML = `<div class="stk-wait">${esc(emo || "🙂")}</div>`;
+    if (mime === "application/x-tgsticker") {
+      try {
+        const [L, buf] = await Promise.all([loadLottie(), client.downloadMedia(m, {})]);
+        const json = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+        const holder = document.createElement("div"); holder.className = "stk-anim"; box.replaceChildren(holder);
+        holder._anim = L.loadAnimation({ container: holder, renderer: "canvas", loop: true, autoplay: true, animationData: json, rendererSettings: { clearCanvas: true } });
+        stickerObs?.observe(holder);
+      } catch { const t = await mediaUrl(m, kind, true).catch(() => null); if (t) box.innerHTML = `<img class="stk-img" src="${t}">`; }
+    } else if (mime === "video/webm") {
+      const url = await mediaUrl(m, kind); if (!url) return;
+      const v = document.createElement("video"); Object.assign(v, { src: url, autoplay: true, loop: true, muted: true, playsInline: true }); v.className = "stk-img";
+      v.onerror = async () => { const t = await mediaUrl(m, kind, true).catch(() => null); if (t) box.innerHTML = `<img class="stk-img" src="${t}">`; };
+      box.replaceChildren(v); stickerObs?.observe(box);
+    } else { const url = await mediaUrl(m, kind); if (url) box.innerHTML = `<img class="stk-img" src="${url}">`; }
+  } else if (kind === "gif" || kind === "round") {
+    const t = await mediaUrl(m, kind, true).catch(() => null);
+    box.innerHTML = t ? `<img class="${kind === "round" ? "rnd" : ""}" src="${t}">` : `<div class="ph-wait">${kind === "gif" ? "GIF" : "⏺"}</div>`;
+    if (size > 8e6) { box.append(btn("▶ " + fmtSize(size), () => playVid())); return; }
+    const playVid = async () => {
+      const url = await mediaUrl(m, kind); if (!url) return;
+      const v = document.createElement("video"); Object.assign(v, { src: url, loop: kind === "gif", muted: kind === "gif", playsInline: true, autoplay: true }); if (kind === "round") { v.className = "rnd"; v.onclick = () => { v.muted = !v.muted; v.paused ? v.play() : (v.currentTime = 0, v.play()); }; }
+      box.replaceChildren(v); if (kind === "gif") stickerObs?.observe(box);
+    };
+    if (kind === "gif") playVid(); else { const p = btn("▶ Кружок", playVid); p.className = "play-ov"; box.append(p); box.onclick = (e) => { if (e.target === box || e.target.tagName === "IMG") playVid(); }; }
+  } else if (kind === "video") {
+    const t = await mediaUrl(m, kind, true).catch(() => null);
+    const dur = doc?.attributes?.find((a) => a.className === "DocumentAttributeVideo")?.duration || 0;
+    box.innerHTML = `<div class="vid-th">${t ? `<img src="${t}">` : `<div class="ph-wait">🎬</div>`}<span class="vid-play">▶</span><span class="vid-info">${fmtDur(Math.round(dur))} · ${fmtSize(size)}</span></div>`;
+    box.querySelector(".vid-th").onclick = async () => { box.querySelector(".vid-play").textContent = "…"; const url = await mediaUrl(m, kind); if (!url) return; const v = document.createElement("video"); Object.assign(v, { src: url, controls: true, playsInline: true, autoplay: true }); v.style.maxWidth = "100%"; box.replaceChildren(v); };
+  } else if (kind === "file" || kind === "audio") {
+    const name = fileName(m) || (kind === "audio" ? doc?.attributes?.find((a) => a.className === "DocumentAttributeAudio")?.title || "Аудио" : "файл");
+    const performer = doc?.attributes?.find((a) => a.className === "DocumentAttributeAudio")?.performer || "";
+    box.innerHTML = `<div class="file"><span class="fic">${kind === "audio" ? "🎵" : /pdf/.test(doc?.mimeType) ? "📕" : /zip|rar|7z/.test(doc?.mimeType) ? "🗜" : /word|document/.test(doc?.mimeType) ? "📘" : "📄"}</span><span><b>${esc(name)}</b><br><small>${esc(performer ? performer + " · " : "")}${fmtSize(size)}</small></span></div>`;
+    box.append(btn(kind === "audio" ? "▶ Слушать" : "💾 Открыть", async (e) => {
+      e.target.textContent = "…"; const url = await mediaUrl(m, kind); if (!url) return;
+      if (kind === "audio") { const a = document.createElement("audio"); a.controls = true; a.src = url; a.style.width = "100%"; e.target.replaceWith(a); a.play().catch(() => {}); }
+      else { const l = document.createElement("a"); l.href = url; l.download = name; l.click(); e.target.textContent = "💾 Открыть"; }
+    }));
+  } else if (kind === "geo") {
+    const g = md.geo, lat = g?.lat, lon = g?.long;
+    box.innerHTML = `<div class="geo"><b>📍 ${esc(md.title || (md.className === "MessageMediaGeoLive" ? "Геопозиция в реальном времени" : "Место"))}</b>${md.address ? `<br><small>${esc(md.address)}</small>` : ""}<br><small>${lat?.toFixed(5)}, ${lon?.toFixed(5)}</small></div>`;
+    box.append(btn("🗺 Открыть на карте", () => window.open(`https://maps.apple.com/?ll=${lat},${lon}&q=${encodeURIComponent(md.title || "Место")}`)));
+  } else if (kind === "contact") {
+    const name = [md.firstName, md.lastName].filter(Boolean).join(" ");
+    box.innerHTML = `<div class="file"><span class="fic">👤</span><span><b>${esc(name || "Контакт")}</b><br><small>${esc(md.phoneNumber ? "+" + String(md.phoneNumber).replace(/^\+/, "") : "")}</small></span></div>`;
+    if (md.phoneNumber) box.append(btn("📋 Номер", () => navigator.clipboard.writeText("+" + String(md.phoneNumber).replace(/^\+/, "")).then(() => toast("Номер скопирован"))));
+  } else if (kind === "poll") renderPoll(c, m, box);
+  else if (kind === "dice") {
+    const emo = md.emoticon || "🎲", v = md.value;
+    box.innerHTML = `<div class="dice"><span>${esc(emo)}</span><b>${v}</b></div>`;
+  }
+}
+function renderPoll(c, m, box) {
+  const p = m.media.poll, r = m.media.results, total = r?.totalVoters || 0;
+  const res = new Map((r?.results || []).map((x) => [String(x.option), x]));
+  const voted = [...res.values()].some((x) => x.chosen);
+  const txt = (t) => typeof t === "string" ? t : t?.text || "";
+  box.innerHTML = `<div class="poll"><b>📊 ${esc(txt(p.question))}</b><div class="hint">${p.quiz ? "Викторина" : p.publicVoters ? "Открытый опрос" : "Анонимный опрос"} · ${total} голос.</div>` +
+    p.answers.map((a) => { const x = res.get(String(a.option)), n = x?.voters || 0, pc = total ? Math.round(n / total * 100) : 0;
+      return `<button class="popt${x?.chosen ? " ch" : ""}${x?.correct ? " ok" : ""}" data-o="${btoa(String.fromCharCode(...a.option))}"><i style="width:${voted || p.closed ? pc : 0}%"></i><span>${esc(txt(a.text))}</span>${voted || p.closed ? `<em>${pc}%</em>` : ""}</button>`; }).join("") + `</div>`;
+  if (voted || p.closed) return;
+  box.querySelectorAll(".popt").forEach((bt) => bt.onclick = async () => {
+    try {
+      const opt = TG.Buffer.from(Uint8Array.from(atob(bt.dataset.o), (ch) => ch.charCodeAt(0)));
+      const u = await client.invoke(new TG.Api.messages.SendVote({ peer: c.entity, msgId: m.id, options: [opt] }));
+      const upd = (u.updates || []).find((x) => x.className === "UpdateMessagePoll");
+      if (upd?.results) { m.media.results = upd.results; renderPoll(c, m, box); }
+      toast("✅ Голос принят");
+    } catch (e) { toast("Не получилось: " + (e.errorMessage || e.message)); }
+  });
+}
+function webCard(w) {
+  if (!w || w.className !== "WebPage") return "";
+  return `<a class="webcard" href="${esc(w.url)}" target="_blank" rel="noopener"><b>${esc(w.siteName || "")}</b>${w.title ? `<span>${esc(w.title)}</span>` : ""}${w.description ? `<small>${esc(String(w.description).slice(0, 180))}</small>` : ""}</a>`;
+}
+function viewer(url, type) {
+  const o = document.createElement("div"); o.id = "viewer";
+  o.innerHTML = type === "img" ? `<img src="${url}">` : `<video src="${url}" controls autoplay playsinline></video>`;
+  o.onclick = (e) => { if (e.target === o || e.target.tagName === "IMG") o.remove(); };
+  document.body.append(o);
 }

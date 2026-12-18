@@ -63,6 +63,7 @@
 | **MediaPipe Tasks Vision** 0.10.14 (Google) | Отделение человека от фона, поиск лиц | Apache-2.0 |
 | Модели `selfie_segmenter.tflite`, `face_detector.tflite` (BlazeFace) | Нейросети для MediaPipe | Apache-2.0 |
 | **esbuild** | Сборка движка звонков в один файл | MIT |
+| **lottie-web** 5.12.2 (Airbnb) | Анимированные стикеры Telegram (.tgs) | MIT |
 
 ### Встроенные API браузера (без библиотек)
 

@@ -96,6 +96,24 @@ textarea { resize: none; }
 .bub img { max-width: 100%; border-radius: 10px; display: block; margin: .2em 0; }
 .bub a { color: #8cc8ff; }
 .media { display: flex; gap: .5em; align-items: center; } .media button { padding: .3em .7em; }
+.media.rich { display: block; } .media.rich > button { margin-top: .4em; }
+.bub.stk { background: none !important; padding: 0; } .bub.stk .meta { display: inline-block; background: #0006; color: #fff; padding: .1em .5em; border-radius: 1em; }
+.stk-img, .stk-anim { width: 10em; height: 10em; object-fit: contain; display: block; } .stk-wait { font-size: 4em; width: 2.5em; height: 2.5em; display: grid; place-items: center; opacity: .5; }
+.ph-wait { width: 14em; max-width: 100%; height: 9em; border-radius: 10px; background: #ffffff10; display: grid; place-items: center; font-size: 1.6em; color: var(--dim); }
+.media.rich video { max-width: 100%; border-radius: 10px; display: block; } .media.rich .rnd, .media.rich img.rnd { width: 12em; height: 12em; border-radius: 50%; object-fit: cover; }
+.vid-th { position: relative; cursor: pointer; } .vid-th img { max-width: 100%; border-radius: 10px; display: block; filter: brightness(.85); }
+.vid-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 2.4em; height: 2.4em; border-radius: 50%; background: #000a; color: #fff; display: grid; place-items: center; font-size: 1.3em; }
+.vid-info { position: absolute; left: .4em; top: .4em; background: #000a; color: #fff; font-size: .75em; padding: .1em .5em; border-radius: 1em; }
+.play-ov { margin-top: .4em; }
+.file { display: flex; gap: .6em; align-items: center; } .fic { font-size: 1.8em; } .file small, .geo small { color: var(--dim); }
+.poll { min-width: 15em; } .poll .hint { margin: .2em 0 .5em; }
+.popt { position: relative; display: flex; justify-content: space-between; width: 100%; margin: .25em 0; padding: .45em .7em; text-align: left; overflow: hidden; border-radius: 10px; background: #ffffff10; }
+.popt i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--acc) 35%, transparent); transition: width .5s; } .popt span, .popt em { position: relative; }
+.popt.ch { outline: 2px solid var(--acc); } .popt.ok i { background: #22c55e55; } .popt em { font-style: normal; font-weight: 700; }
+.dice { display: flex; align-items: center; gap: .3em; } .dice span { font-size: 3.5em; } .dice b { font-size: 1.6em; }
+.webcard { display: flex; flex-direction: column; gap: .15em; margin-top: .4em; padding: .35em .6em; border-left: 3px solid var(--acc); border-radius: 6px; background: #ffffff0c; color: inherit; text-decoration: none; }
+.webcard b { color: var(--acc); font-size: .85em; } .webcard small { color: var(--dim); }
+#viewer { position: fixed; inset: 0; z-index: 90; background: #000e; display: grid; place-items: center; } #viewer img, #viewer video { max-width: 96vw; max-height: 92vh; border-radius: 8px; }
 #emptychat { flex: 1; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 1em; }
 #replybar { display: flex; align-items: center; gap: .5em; background: var(--side); padding: .3em .7em; border-top: 1px solid var(--border); color: var(--acc); font-size: .85em; }
 #replybar span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -337,6 +355,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.11.0"></script>
+<script type="module" src="app.js?v=5.12.0"></script>
 </body>
 </html>
