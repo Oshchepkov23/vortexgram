@@ -146,3 +146,133 @@ export class Relax {
   sleepAfter(min, onEnd) { clearTimeout(this.timer); if (min > 0) this.timer = setTimeout(async () => { await this.stop(); onEnd?.(); }, min * 60000); }
 }
 export { MODES };
+
+// ================= 🌙 Погружение в сон — 45 минут =================
+// Ритм: 10→6 Гц (0–10 мин), 4.5 Гц (10–25), 4.5→1.5 Гц (25–40), затихание 300 сек (40–45), стоп.
+// Микс: 50% коричневый шум · 30% эмбиент-дрон 432 Гц (пульсация 48 BPM) · 20% генератор.
+// Три профиля звучат одновременно, слышен только выбранный — переключение кроссфейдом за 2 сек.
+export const SLEEP_LEN = 45 * 60;
+export const SLEEP_STAGES = [
+  [0, 600, "Спуск 10 → 6 Гц"], [600, 1500, "Удержание 4.5 Гц"], [1500, 2400, "Спуск 4.5 → 1.5 Гц"], [2400, 2700, "Затихание"],
+];
+export const PROFILES = {
+  premium: { name: "AirPods / флагманские наушники", icon: "🎧✨" },
+  phones: { name: "Обычные наушники", icon: "🎧" },
+  speaker: { name: "Динамик", icon: "🔊" },
+};
+export function beatAt(t) { // частота ритма в момент t (сек)
+  if (t < 600) return 10 - 4 * (t / 600);
+  if (t < 1500) return 4.5;
+  if (t < 2400) return 4.5 - 3 * ((t - 1500) / 900);
+  return 1.5;
+}
+// угадать, что сейчас подключено (по названию устройства; работает, если VortexGram уже разрешали микрофон)
+export async function detectProfile() {
+  try {
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    const names = ds.filter((d) => d.kind === "audiooutput" || d.kind === "audioinput").map((d) => d.label).join(" | ");
+    if (/airpods|beats|sony|wh-1000|wf-1000|bose|sennheiser|momentum/i.test(names)) return "premium";
+    if (/headphone|headset|наушник|навушник|earpods|buds|bluetooth|usb-c|lightning|wired/i.test(names)) return "phones";
+  } catch {}
+  return "speaker";
+}
+
+export class SleepJourney {
+  constructor() { this.ctx = null; this.on = false; }
+
+  async start(profile, volume = 0.6) {
+    const ctx = this.ctx || (this.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === "suspended") await ctx.resume();
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+    const T0 = ctx.currentTime + 0.1, END = T0 + SLEEP_LEN, nodes = [];
+    const osc = (f, type = "sine") => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(T0); o.stop(END + 1); nodes.push(o); return o; };
+    const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const filt = (type, f, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+    // расписание частоты ритма: для бинаурального (R = база + ритм) и для изохронного (LFO)
+    const schedule = (param, base) => {
+      param.setValueAtTime(base + 10, T0);
+      param.linearRampToValueAtTime(base + 6, T0 + 600);
+      param.linearRampToValueAtTime(base + 4.5, T0 + 615);
+      param.setValueAtTime(base + 4.5, T0 + 1500);
+      param.linearRampToValueAtTime(base + 1.5, T0 + 2400);
+    };
+
+    // общий выход: громкость → лимитер −3 dBFS → огибающая (fade-in 5 сек, fade-out 300 сек)
+    const env = gain(0), vol = gain(volume);
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
+    // потолок −3 dBFS (0.708): запас по громкости + мягкий «кирпич», чтобы пики точно не превышали предел
+    const pre = gain(0.75), ceil = ctx.createWaveShaper(), C = 0.708, N = 2048, cv = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const x = i / (N - 1) * 2 - 1; cv[i] = C * Math.tanh(x / C); }
+    ceil.curve = cv; ceil.oversample = "2x";
+    vol.connect(pre).connect(lim).connect(ceil).connect(env).connect(ctx.destination);
+    env.gain.setValueAtTime(0, T0); env.gain.linearRampToValueAtTime(1, T0 + 5);
+    env.gain.setValueAtTime(1, T0 + 2400); env.gain.linearRampToValueAtTime(0, T0 + 2700);
+
+    // общие источники: коричневый шум и эмбиент-дрон 432 Гц с мягкой пульсацией 48 BPM (0.8 Гц)
+    const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer(ctx, "brown", 10); noise.loop = true; noise.start(T0); noise.stop(END + 1); nodes.push(noise);
+    const drone = gain(1), pulse = gain(0.8);
+    const lfo48 = osc(0.8); const lfoD = gain(0.2); lfo48.connect(lfoD).connect(pulse.gain); // 0.6…1.0 — дыхание без ударных
+    drone.connect(pulse);
+    [[216, 0.45, "sine"], [324, 0.25, "sine"], [432, 0.3, "triangle"], [648, 0.08, "sine"]].forEach(([f, a, t], i) => {
+      const o = osc(f, t); o.detune.value = (i - 1.5) * 4; const g = gain(a); o.connect(g).connect(drone);
+    });
+    const droneLP = filt("lowpass", 1600); pulse.connect(droneLP);
+
+    const buses = {};
+    const bus = (k) => { const g = gain(k === profile ? 1 : 0); g.connect(vol); buses[k] = g; return g; };
+
+    // ---- 1. AirPods / флагманские: бинаурал 80 Гц + субгармоника 40 Гц (−12 dB), HRTF-сцена ±45°, шум LPF 350
+    { const out = bus("premium");
+      const n = filt("lowpass", 350); const ng = gain(0.5 * 2.2); noise.connect(n).connect(ng).connect(out);
+      [-45, 45].forEach((az) => { const p = ctx.createPanner(); p.panningModel = "HRTF"; p.distanceModel = "inverse"; p.refDistance = 1;
+        const r = az * Math.PI / 180; p.positionX.value = Math.sin(r); p.positionZ.value = -Math.cos(r); p.positionY.value = 0;
+        const g = gain(0.3 * 0.75); droneLP.connect(g).connect(p).connect(out); });
+      const m = ctx.createChannelMerger(2), gen = gain(0.2); m.connect(gen).connect(out);
+      osc(80).connect(m, 0, 0); const R = osc(80); schedule(R.frequency, 80); R.connect(m, 0, 1);
+      const sub = osc(40), sg = gain(0.2 * 0.25); sub.connect(sg).connect(out); } // −12 dB
+
+    // ---- 2. обычные наушники: бинаурал 110 Гц + субгармоника 55 Гц (−15 dB), автопанорама мелодии 12 сек, шум LPF 400
+    { const out = bus("phones");
+      const n = filt("lowpass", 400); const ng = gain(0.5 * 2.2); noise.connect(n).connect(ng).connect(out);
+      const pan = ctx.createStereoPanner(); const pl = osc(1 / 12); const pd = gain(0.7); pl.connect(pd).connect(pan.pan);
+      const g = gain(0.3 * 1.1); droneLP.connect(g).connect(pan).connect(out);
+      const m = ctx.createChannelMerger(2), gen = gain(0.2); m.connect(gen).connect(out);
+      osc(110).connect(m, 0, 0); const R = osc(110); schedule(R.frequency, 110); R.connect(m, 0, 1);
+      const sub = osc(55), sg = gain(0.2 * 0.178); sub.connect(sg).connect(out); } // −15 dB
+
+    // ---- 3. динамик: изохронный моно-синус 220 Гц, модуляция по частоте этапа (глубина 70%), HP 150 / LP 1200
+    { const out = bus("speaker");
+      const hp = filt("highpass", 150), lp = filt("lowpass", 1200); hp.connect(lp).connect(out);
+      const ng = gain(0.5 * 1.8); noise.connect(ng).connect(hp);
+      const g = gain(0.3 * 1.1); droneLP.connect(g).connect(hp);
+      const tone = osc(220), am = gain(0.65); // 0.3…1.0 = глубина 70%
+      const lfo = osc(10); schedule(lfo.frequency, 0); const d = gain(0.35); lfo.connect(d).connect(am.gain);
+      const gen = gain(0.2 * 1.4); tone.connect(am).connect(gen).connect(hp); }
+
+    Object.assign(this, { nodes, buses, vol, env, T0, END, profile, on: true });
+    clearTimeout(this.endT); this.endT = setTimeout(() => this.stop(true), (SLEEP_LEN + 1) * 1000);
+  }
+
+  // Hot-Swap: наушники отключили — не пауза, а кроссфейд за 2 сек на другой профиль
+  switchTo(profile) {
+    if (!this.on || profile === this.profile) return;
+    const t = this.ctx.currentTime;
+    for (const [k, g] of Object.entries(this.buses)) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(k === profile ? 1 : 0, t + 2); }
+    this.profile = profile;
+  }
+  setVolume(v) { if (this.vol) this.vol.gain.setTargetAtTime(v, this.ctx.currentTime, 0.1); }
+  elapsed() { return this.on ? Math.max(0, this.ctx.currentTime - this.T0) : 0; }
+
+  async stop(quiet = false) {
+    clearTimeout(this.endT);
+    if (!this.on) return;
+    this.on = false;
+    const { ctx, env, nodes } = this, t = ctx.currentTime, f = quiet ? 0.2 : 3;
+    env.gain.cancelScheduledValues(t); env.gain.setValueAtTime(env.gain.value, t); env.gain.linearRampToValueAtTime(0, t + f);
+    await new Promise((r) => setTimeout(r, f * 1000 + 50));
+    nodes.forEach((n) => { try { n.stop(); } catch {} });
+    try { env.disconnect(); } catch {}
+    this.onEnd?.();
+  }
+}

@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.6.0";
-import * as P from "./privacy.js?v=5.6.0";
+import * as V from "./voice.js?v=5.7.0";
+import * as P from "./privacy.js?v=5.7.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.6.0";
+const TG_URL = "./vendor/telegram.js?v=5.7.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.6.0";
+const APP_VERSION = "5.7.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1007,7 +1007,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.6.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.7.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1029,7 +1029,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.6.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.7.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1038,7 +1038,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.6.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.7.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1140,7 +1140,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.6.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.7.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1870,7 +1870,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.6.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.7.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2269,7 +2269,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.6.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.7.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2338,7 +2338,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.6.0");
+  RXmod = RXmod || await import("./relax.js?v=5.7.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2347,6 +2347,14 @@ async function relaxDialog() {
   o.innerHTML = `<div class="rxtop"><b>🧘 Расслабиться</b><button id="rxclose" aria-label="Закрыть">✕</button></div>
     <div class="rxorb"><div class="rxring"></div><div class="rxball"></div><div class="rxtxt" id="rxtxt">Выбери звук</div></div>
     <div class="rxnow" id="rxnow">&nbsp;</div>
+    <div class="rxsleep" id="rxsleep">
+      <div class="rxsh"><span class="rxi">🌙</span><span><b>Погружение в сон — 45 минут</b><br><small>ритм плавно опускается 10 → 6 → 4.5 → 1.5 Гц · шум, дрон 432 Гц, генератор</small></span>
+        <button id="slgo" class="main">▶ Начать</button></div>
+      <div class="rxprof">Звук идёт в: ${[["auto", "🔎 Авто"], ["premium", "🎧✨ AirPods / флагманские"], ["phones", "🎧 Обычные наушники"], ["speaker", "🔊 Динамик"]]
+        .map(([k, n]) => `<button class="rxp" data-p="${k}">${n}</button>`).join("")}</div>
+      <div class="rxslinfo" id="slinfo"></div>
+      <div class="ubar rxslbar"><i id="slbar"></i></div>
+    </div>
     <div class="rxsec">🎧 Только в наушниках — бинауральные ритмы</div>
     <div class="rxgrid">${["alpha", "theta", "delta"].map(card).join("")}</div>
     <div class="rxsec">🔊 Динамик или наушники — изохронные тоны и мягкий фильтр</div>
@@ -2366,7 +2374,7 @@ async function relaxDialog() {
     $("#rxnow").textContent = k ? `▶ ${M[k].icon} ${M[k].name}` + (M[k].group === "bin" ? " · надень наушники 🎧" : "") : "\u00a0";
   };
   // дыхание: вдох 4 сек — выдох 6 сек (надпись в такт шару)
-  let breath = 0; const bt = setInterval(() => { if (!document.body.contains(o)) return clearInterval(bt); if (!RX.mode) { $("#rxtxt").textContent = "Выбери звук"; return; } breath = (breath + 1) % 10; $("#rxtxt").textContent = breath < 4 ? "Вдох…" : "Выдох…"; }, 1000);
+  let breath = 0; const bt = setInterval(() => { if (!document.body.contains(o)) return clearInterval(bt); if (!RX.mode && !SJ?.on) { $("#rxtxt").textContent = "Выбери звук"; return; } breath = (breath + 1) % 10; $("#rxtxt").textContent = breath < 4 ? "Вдох…" : "Выдох…"; }, 1000);
   o.querySelectorAll(".rxc").forEach((b) => b.onclick = async () => {
     const k = b.dataset.k;
     if (RX.mode === k) { await RX.stop(); keepAwake(false); setUI(); return; }
@@ -2378,6 +2386,47 @@ async function relaxDialog() {
   $("#rxvol").onchange = () => save();
   $("#rxtime").onchange = (e) => { S.rxTime = +e.target.value; save(); if (RX.mode) RX.sleepAfter(S.rxTime, () => { keepAwake(false); setUI(); }); };
   $("#rxstop").onclick = async () => { await RX.stop(); keepAwake(false); setUI(); };
-  $("#rxclose").onclick = () => { o.remove(); if (RX.mode) toast("🧘 Звук играет дальше — ☰ → Расслабиться, чтобы выключить"); };
+  $("#rxclose").onclick = () => { o.remove(); if (RX.mode || SJ?.on) toast("🧘 Звук играет дальше — ☰ → Расслабиться, чтобы выключить"); };
   setUI();
+  sleepUI(o);
+}
+
+// ---------- 🌙 Погружение в сон: 45 минут, 3 профиля вывода, Hot-Swap ----------
+let SJ = null, SJtick = null, SJwatch = false;
+async function sleepProfile() { return (S.slProf && S.slProf !== "auto") ? S.slProf : await RXmod.detectProfile(); }
+function sleepUI(o) {
+  const R = RXmod, info = o.querySelector("#slinfo"), bar = o.querySelector("#slbar"), go = o.querySelector("#slgo");
+  SJ = SJ || new R.SleepJourney();
+  const mark = () => o.querySelectorAll(".rxp").forEach((b) => b.classList.toggle("on", b.dataset.p === (S.slProf || "auto")));
+  const draw = () => {
+    if (!document.body.contains(o)) return clearInterval(SJtick);
+    o.querySelector("#rxsleep").classList.toggle("playing", SJ.on);
+    o.classList.toggle("playing", SJ.on || !!RX.mode); if (SJ.on) { o.style.setProperty("--rx1", "#818cf8"); o.style.setProperty("--rx2", "#312e81"); }
+    go.textContent = SJ.on ? "⏹ Стоп" : "▶ Начать";
+    if (!SJ.on) { info.textContent = "Лучше в наушниках. Можно просто лечь и закрыть глаза — в конце звук сам затихнет за 5 минут и выключится."; bar.style.width = "0"; return; }
+    const t = SJ.elapsed(), st = R.SLEEP_STAGES.find(([a, b]) => t >= a && t < b) || R.SLEEP_STAGES[3];
+    const left = Math.max(0, R.SLEEP_LEN - t), mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, "0");
+    info.innerHTML = `<b>${st[2]}</b> · ритм <b>${R.beatAt(t).toFixed(1)} Гц</b> · осталось ${mm}:${ss} · ${R.PROFILES[SJ.profile].icon} ${R.PROFILES[SJ.profile].name}`;
+    bar.style.width = (t / R.SLEEP_LEN * 100).toFixed(2) + "%";
+  };
+  o.querySelectorAll(".rxp").forEach((b) => b.onclick = async () => { S.slProf = b.dataset.p; save(); mark(); if (SJ.on) SJ.switchTo(await sleepProfile()); draw(); });
+  go.onclick = async () => {
+    if (SJ.on) { await SJ.stop(); keepAwake(false); draw(); return; }
+    if (RX.mode) await RX.stop(true);
+    await SJ.start(await sleepProfile(), S.rxVol ?? 0.6);
+    SJ.onEnd = () => { keepAwake(false); toast("🌙 Сеанс окончен — спокойной ночи"); };
+    keepAwake(true); setTimeout(() => o.classList.add("playing"), 0);
+    // Hot-Swap: подключили/отключили наушники — без паузы, плавно (2 сек) на подходящий профиль
+    if (!SJwatch && navigator.mediaDevices?.addEventListener) {
+      SJwatch = true;
+      navigator.mediaDevices.addEventListener("devicechange", async () => {
+        if (!SJ?.on || (S.slProf && S.slProf !== "auto")) return;
+        const p = await RXmod.detectProfile(); if (p !== SJ.profile) { SJ.switchTo(p); toast(p === "speaker" ? "🔊 Наушники отключены — продолжаю через динамик" : "🎧 Наушники подключены"); }
+      });
+    }
+    draw();
+  };
+  // громкость панели действует и на сеанс сна
+  o.querySelector("#rxvol").addEventListener("input", (e) => SJ.setVolume(e.target.value / 100));
+  mark(); draw(); clearInterval(SJtick); SJtick = setInterval(draw, 1000);
 }
