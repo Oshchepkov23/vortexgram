@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.8.2";
-import * as P from "./privacy.js?v=5.8.2";
+import * as V from "./voice.js?v=5.8.3";
+import * as P from "./privacy.js?v=5.8.3";
 
-const TG_URL = "./vendor/telegram.js?v=5.8.2";
+const TG_URL = "./vendor/telegram.js?v=5.8.3";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.8.2";
+const APP_VERSION = "5.8.3";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -994,7 +994,20 @@ function fxStart() {
   if (!realGUM) { realGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = (cn) => fxMicStream(cn); }
 }
 function fxStop() { if (!FX) return; FX.raws.forEach((r) => r.getTracks().forEach((t) => t.stop())); FX.vfx?.stop(); FX.ctx?.close().catch(() => {}); FX = null; }
-function fxSet(name) { if (!FX) return; FX.voice = name; FX.node?.port.postMessage(voiceParams(name)); }
+const PLAIN_VOICE = "Мой голос (без эффекта)";
+function fxSet(name) {
+  if (!FX) return; FX.voice = name;
+  if (FX.node) { FX.node.port.postMessage(voiceParams(name)); return; }
+  if (name !== PLAIN_VOICE) remic("включаю эффект голоса"); // микрофон шёл напрямую — переподключаю через эффект
+}
+// заново взять микрофон (через fxMicStream) прямо во время звонка
+async function remic(why) {
+  callLog("микрофон: переподключаю — " + why);
+  try {
+    if (GC && !GC.muted) { await VC.toggleStream("audio", false); await VC.toggleStream("audio", true); }
+    else if (PC?.connected && !PC.muted) { await VC.toggleStreamP2p("audio", false); await VC.toggleStreamP2p("audio", true); }
+  } catch (e) { callLog("микрофон: не переподключился — " + (e?.message || e)); }
+}
 let VFXmod = null;
 function camErr(e) {
   const n = e?.name || "";
@@ -1007,7 +1020,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.8.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.8.3");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1027,9 +1040,16 @@ async function fxMicStream(constraints) {
   if (!FX) return raw;
   if (constraints?.video && !constraints?.audio) return new MediaStream([await fxCamera(raw)]);
   if (!constraints?.audio) return raw;
+  // свой голос без эффекта — микрофон напрямую, без Web Audio: так надёжнее всего (особенно iPad/iPhone)
+  if (!FX.voice || FX.voice === PLAIN_VOICE) {
+    FX.raws.push(raw); FX.node = null; FX.direct = true; callLog("микрофон: напрямую (без эффекта)");
+    const vids = raw.getVideoTracks().length ? [await fxCamera(new MediaStream(raw.getVideoTracks()))] : [];
+    return new MediaStream([...raw.getAudioTracks(), ...vids]);
+  }
+  FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.8.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.8.3");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1038,7 +1058,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.8.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.8.3"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1171,7 +1191,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.8.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.8.3");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1902,7 +1922,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.8.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.8.3"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2301,7 +2321,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.8.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.8.3" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2370,7 +2390,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.8.2");
+  RXmod = RXmod || await import("./relax.js?v=5.8.3");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2494,22 +2514,28 @@ function startCallWatch() {
     if (!PC && !GC) { if (n > 15) { clearInterval(callWatchT); callWatchT = null; VG_PCS.length = 0; } return; }
     // звук «уснул» после уведомления/сворачивания — бужу
     for (const c of [FX?.ctx, toneCtx, GC?.ctx]) if (c && c.state !== "running" && c.state !== "closed") { c.resume().catch(() => {}); if (n % 5 === 1) callLog("будил звук: " + c.state); }
+    // эффект голоса «уснул» и не просыпается — переключаюсь на прямой микрофон, чтобы тебя слышали
+    if (FX?.node && FX.ctx && FX.ctx.state !== "running") { FX.sleepy = (FX.sleepy || 0) + 1;
+      if (FX.sleepy >= 3) { FX.sleepy = 0; FX.voice = PLAIN_VOICE; FX.node = null; toast("🎭 Эффект голоса отключён — без него тебя слышно", 5000); remic("эффект голоса не работает"); } }
+    else if (FX) FX.sleepy = 0;
     document.querySelectorAll("audio").forEach((a) => { if (a.srcObject && a.paused) a.play().catch(() => {}); });
     // микрофон
     for (const r of FX?.raws || []) for (const t of r.getAudioTracks()) if (t.readyState === "ended" || t.muted) { if (n % 5 === 1) callLog("микрофон: " + (t.readyState === "ended" ? "отключился" : "заглушён системой")); }
     if (n % 3) return; // каждые ~6 сек — статистика
-    let sent = 0, recv = 0, lvl = 0, lost = 0, cand = "";
+    let sent = 0, recv = 0, lvl = 0, lost = 0, cand = "", myLvl = 0;
     for (const pc of VG_PCS) {
       if (pc.connectionState === "closed") continue;
       try { (await pc.getStats()).forEach((r) => {
         if (r.type === "outbound-rtp" && r.kind === "audio") sent += r.bytesSent || 0;
+        if (r.type === "media-source" && r.kind === "audio") myLvl = Math.max(myLvl, r.audioLevel || 0);
         if (r.type === "inbound-rtp" && r.kind === "audio") { recv += r.bytesReceived || 0; lost += r.packetsLost || 0; lvl = Math.max(lvl, r.audioLevel || 0); }
         if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") cand = r.remoteCandidateId;
       }); } catch {}
     }
     const ds = sent - (lastStats.sent || 0), dr = recv - (lastStats.recv || 0);
     lastStats = { sent, recv };
-    callLog(`звук: отправлено +${Math.round(ds / 1024)} КБ, получено +${Math.round(dr / 1024)} КБ, громкость собеседника ${Math.round(lvl * 100)}%` + (lost ? `, потеряно пакетов ${lost}` : ""));
+    const micOn = GC ? !GC.muted : !PC?.muted;
+    callLog(`звук: мой микрофон ${micOn ? "вкл" : "выкл"}, громкость ${Math.round(myLvl * 100)}%, отправлено +${Math.round(ds / 1024)} КБ, получено +${Math.round(dr / 1024)} КБ, громкость собеседника ${Math.round(lvl * 100)}%` + (lost ? `, потеряно пакетов ${lost}` : ""));
     if (n === 9 && ds === 0) toast("🎙 Твой голос не уходит — проверь доступ к микрофону (☰ → 📋 Журнал звонка)", 5000);
     if (n === 9 && dr === 0) toast("🔇 От собеседника не приходит звук — возможно, слабая сеть", 5000);
   }, 2000);
