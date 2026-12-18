@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.10.1";
-import * as P from "./privacy.js?v=5.10.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.10.1";
+import * as V from "./voice.js?v=5.10.2";
+import * as P from "./privacy.js?v=5.10.2";
+import { THEMES, applyTheme } from "./themes.js?v=5.10.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.10.1";
+const TG_URL = "./vendor/telegram.js?v=5.10.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.10.1";
+const APP_VERSION = "5.10.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1032,7 +1032,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.10.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.10.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1061,7 +1061,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.10.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.10.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1070,7 +1070,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.10.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.10.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1203,7 +1203,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.10.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.10.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1733,11 +1733,12 @@ function privacyDialog() {
   const nt = document.createElement("div"); nt.className = "field";
   nt.innerHTML = `<b>🔔 Когда VortexGram закрыт или iPad заблокирован</b>
     <div class="hint">Уведомления приходят через серверы Telegram, как у настоящего приложения: на экране блокировки, баннером сверху и красным счётчиком на значке.${isIOS ? " На iPad — только если VortexGram открыт с экрана «Домой»." : ""}</div>
-    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button>
+    <button id="pushbtn" style="margin-top:.4em">${S.push ? "🔕 Выключить" : "🔔 Включить"}</button> <button id="pushtest" style="margin-top:.4em">🧪 Проверить уведомления</button>
     <div style="margin-top:.7em"><b>🎵 Звук уведомления</b> <span class="hint">(звучит в открытом приложении; у закрытого iPad играет системный звук)</span></div>
     <select id="sndsel" style="margin-top:.3em">${Object.keys(NOTIF_SOUNDS).map((n) => `<option ${n === S.notifSound ? "selected" : ""}>${n}</option>`).join("")}</select>`;
   d.append(nt);
   nt.querySelector("#sndsel").onchange = (e) => { S.notifSound = e.target.value; save(); playNotif(S.notifSound); };
+  nt.querySelector("#pushtest").onclick = () => pushCheck();
   nt.querySelector("#pushbtn").onclick = async (e) => { e.target.disabled = true; if (S.push) await disablePush(); else await enablePush(true); e.target.disabled = false; e.target.textContent = S.push ? "🔕 Выключить" : "🔔 Включить"; };
   const pin = document.createElement("div"); pin.className = "field";
   pin.innerHTML = `<b>🔒 Замок приложения</b><input id="pinnew" type="password" autocomplete="new-password" placeholder="${vaultMeta() || S.pinHash ? "Пароль стоит — впиши новый или оставь пустым" : "Новый пароль (пусто — без замка)"}" style="margin:.4em 0"><div class="hint">Только цифры — на экране блокировки будут кнопки с защитой от подсматривания. Буквы — обычное поле.</div>
@@ -1934,7 +1935,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.10.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.10.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2334,7 +2335,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.10.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.10.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2403,7 +2404,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.10.1");
+  RXmod = RXmod || await import("./relax.js?v=5.10.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2602,3 +2603,32 @@ function showIsland(c, text) {
   navigator.vibrate?.(30);
 }
 function hideIsland() { document.getElementById("island")?.classList.remove("show"); }
+
+
+// ================= 🧪 проверка уведомлений: по шагам, что работает, а что нет =================
+async function pushCheck() {
+  const rows = [], ok = (b, t, fix = "") => rows.push(`${b ? "✅" : "❌"} ${t}${!b && fix ? "\n     → " + fix : ""}`);
+  if (IS_DESKTOP) return info("🧪 Уведомления на ПК", "На компьютере уведомления показывает сама программа, пока VortexGram запущен (он сидит в трее и стартует вместе с Fedora).");
+  const standalone = isStandalone();
+  if (isIOS) ok(standalone, "Открыт с экрана «Домой»", "Safari → «Поделиться» → «На экран Домой», и открывай VortexGram только с этой иконки");
+  const hasApi = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  ok(hasApi, "Устройство умеет push-уведомления", isIOS ? "нужна iOS/iPadOS 16.4 или новее и запуск с экрана «Домой»" : "этот браузер не поддерживает push");
+  if (!hasApi) return info("🧪 Проверка уведомлений", rows.join("\n"));
+  let perm = Notification.permission;
+  if (perm === "default") perm = await Notification.requestPermission();
+  ok(perm === "granted", "Разрешение на уведомления", "Настройки iPad → Уведомления → VortexGram → «Допуск уведомлений»");
+  let reg = null; try { reg = await navigator.serviceWorker.ready; } catch {}
+  ok(!!reg?.active, "Фоновый помощник (Service Worker) работает", "закрой VortexGram полностью и открой снова");
+  let sub = null; try { sub = await reg?.pushManager.getSubscription(); } catch {}
+  if (!sub && perm === "granted") { await enablePush(false); try { sub = await reg?.pushManager.getSubscription(); } catch {} }
+  ok(!!sub, "Подписка на push есть" + (sub ? " (" + new URL(sub.endpoint).host + ")" : ""), "нажми «🔔 Включить» выше");
+  let tg = false, tgErr = "";
+  if (sub) { try { tg = await enablePush(false); } catch (e) { tgErr = e.message; } }
+  ok(tg, "Telegram знает, куда слать уведомления (устройство зарегистрировано)", tgErr || "нажми «🔔 Включить» выше, потом проверь снова");
+  // локальное тестовое уведомление
+  let shown = false;
+  try { await reg.showNotification("VortexGram — проверка", { body: "Если ты видишь это уведомление — показ работает ✅", icon: ROOT + "icon-192.png", tag: "vg-test", data: { chat: current?.key || "" } }); shown = true; } catch (e) { tgErr = e.message; }
+  ok(shown, "Тестовое уведомление отправлено (должно появиться сверху)", "проверь «Фокусирование»/«Не беспокоить» на iPad");
+  rows.push("\nℹ️ Важно: Telegram НЕ присылает уведомление, пока ты в сети на другом устройстве (телефон, Telegram на этом же iPad, ПК) — он считает, что ты уже видишь сообщение.\nПроверка: закрой все Telegram-приложения, заблокируй iPad на 1–2 минуты и попроси друга написать тебе.");
+  info("🧪 Проверка уведомлений", rows.join("\n"));
+}
