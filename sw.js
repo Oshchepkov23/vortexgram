@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.13.1";
-const SHELL = ["./", "index.html", "app.js?v=5.13.1", "voice.js?v=5.13.1", "privacy.js?v=5.13.1", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.13.1", "vendor/calls.js?v=5.13.1", "voice-worklet.js?v=5.13.1", "video-fx.js?v=5.13.1"];
+const V = "vg-5.13.2";
+const SHELL = ["./", "index.html", "app.js?v=5.13.2", "voice.js?v=5.13.2", "privacy.js?v=5.13.2", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.13.2", "vendor/calls.js?v=5.13.2", "voice-worklet.js?v=5.13.2", "video-fx.js?v=5.13.2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
@@ -77,8 +77,10 @@ self.addEventListener("push", (e) => {
       if (IS_SAFARI) await blink();
       return;
     }
+    // приложение действительно на экране? На iPad «visible» у уснувшего приложения бывает устаревшим,
+    // поэтому верю только свежему сигналу от самого приложения (оно шлёт его каждые 3 с, пока открыто)
     const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const focused = clientsList.some((c) => c.focused && c.visibilityState === "visible");
+    const focused = Date.now() - lastVisible < 7000 && clientsList.some((c) => c.visibilityState === "visible");
     const { title, body } = pushText(d);
     // приложение открыто — оно само проиграет звук. Safari требует показывать уведомление на каждый push, поэтому там показываю и сразу убираю.
     if (focused) {
@@ -104,4 +106,8 @@ self.addEventListener("notificationclick", (e) => {
     await self.clients.openWindow("./" + (chat ? "#chat=" + chat : ""));
   })());
 });
-self.addEventListener("message", (e) => { if (e.data?.type === "clear-badge") e.waitUntil(badge(null)); });
+let lastVisible = 0;
+self.addEventListener("message", (e) => {
+  if (e.data?.type === "clear-badge") e.waitUntil(badge(null));
+  if (e.data?.type === "vis") lastVisible = e.data.visible ? Date.now() : 0;
+});

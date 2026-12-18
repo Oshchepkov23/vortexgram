@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.13.1";
-import * as P from "./privacy.js?v=5.13.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.13.1";
+import * as V from "./voice.js?v=5.13.2";
+import * as P from "./privacy.js?v=5.13.2";
+import { THEMES, applyTheme } from "./themes.js?v=5.13.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.13.1";
+const TG_URL = "./vendor/telegram.js?v=5.13.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.13.1";
+const APP_VERSION = "5.13.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -929,7 +929,8 @@ function playNotif(name = S.notifSound) {
 }
 
 // ---------- уведомления, когда приложение закрыто (через серверы Telegram, как в web.telegram.org) ----------
-const TG_VAPID = "BHEbKOXt-GD8MCTTYiAYT3I5R4MB0epIE7Tbbymj1uR0xJRE_7m27eXTVAC_P19TeZnO9413lRz-0oZ87JRPKPM";
+// публичный ключ серверов Telegram для web push (тот же, что у web.telegram.org — tweb .env VITE_PUSH_SERVER_KEY)
+const TG_VAPID = "BB3JzmQIBTl8ZdTmLzhkZVnoYxoSvUmCe1CqqF53u2j0WbEFo2m--mOBagroDFdqMeESfz3ue1Z1e5PTIxMYH_g";
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -951,7 +952,7 @@ async function enablePush(fromTap = false) {
     let sub = await reg.pushManager.getSubscription();
     if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== TG_VAPID) { await sub.unsubscribe(); sub = null; }
     if (!sub && !fromTap && S.push && isIOS) { // iPad сбросил подписку — заново подписаться можно только по нажатию
-      setTimeout(async () => { if (await modal("🔔 Уведомления отключились", "iPad сбросил подписку на уведомления VortexGram. Нажми «Включить снова» — это одно касание.", [["Позже", null], ["🔔 Включить снова", true]])) enablePush(true); }, 2500);
+      setTimeout(async () => { if (await modal("🔔 Уведомления отключились", "Уведомления нужно включить заново (в обновлении исправлена подписка). Нажми «Включить снова» — это одно касание.", [["Позже", null], ["🔔 Включить снова", true]])) enablePush(true); }, 2500);
       return false;
     }
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
@@ -1045,7 +1046,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.13.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.13.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1074,7 +1075,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.13.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.13.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1083,7 +1084,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.13.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.13.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1217,7 +1218,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.13.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.13.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1952,7 +1953,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.13.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.13.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -1978,6 +1979,16 @@ const realGUMorNative = (c) => (realGUM || navigator.mediaDevices.getUserMedia.b
 // ---------- шторка: в переключателе приложений и при уходе с экрана переписка размыта ----------
 function shieldOn(on) { document.body.classList.toggle("shielded", !!(on && S.shield)); }
 document.addEventListener("visibilitychange", () => shieldOn(document.hidden));
+// свернул VortexGram → «не в сети», иначе Telegram думает, что ты сидишь в приложении, и НЕ присылает push
+function presence(hidden) {
+  try { navigator.serviceWorker?.controller?.postMessage({ type: "vis", visible: !hidden }); } catch { /* */ }
+  if (!client || isBot) return;
+  if (hidden || S.ghost) client.invoke(new TG.Api.account.UpdateStatus({ offline: true })).catch(() => {});
+  else client.invoke(new TG.Api.account.UpdateStatus({ offline: false })).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => presence(document.hidden));
+window.addEventListener("pagehide", () => presence(true));
+setInterval(() => { if (!document.hidden) try { navigator.serviceWorker?.controller?.postMessage({ type: "vis", visible: true }); } catch { /* */ } }, 3000);
 // на iPad/телефоне «потеря фокуса» = переключатель приложений; на компьютере — просто клик в другое окно, там не прячу
 if (matchMedia("(pointer: coarse)").matches) { window.addEventListener("blur", () => { if (!PC && !GC) shieldOn(true); }); window.addEventListener("focus", () => shieldOn(false)); }
 window.addEventListener("pagehide", () => shieldOn(true));
@@ -2354,7 +2365,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.13.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.13.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2423,7 +2434,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.13.1");
+  RXmod = RXmod || await import("./relax.js?v=5.13.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2641,10 +2652,10 @@ async function pushCheck() {
   let reg = null; try { reg = await navigator.serviceWorker.ready; } catch {}
   ok(!!reg?.active, "Фоновый помощник (Service Worker) работает", "закрой VortexGram полностью и открой снова");
   let sub = null; try { sub = await reg?.pushManager.getSubscription(); } catch {}
-  if (!sub && perm === "granted") { await enablePush(false); try { sub = await reg?.pushManager.getSubscription(); } catch {} }
-  ok(!!sub, "Подписка на push есть" + (sub ? " (" + new URL(sub.endpoint).host + ")" : ""), "нажми «🔔 Включить» выше");
+  if (!sub && perm === "granted") { await enablePush(true); try { sub = await reg?.pushManager.getSubscription(); } catch {} }
+  ok(!!sub && b64u(sub.options?.applicationServerKey || new ArrayBuffer(0)) === TG_VAPID, "Подписка на push есть" + (sub ? " (" + new URL(sub.endpoint).host + ")" : ""), "нажми «🔔 Включить» выше");
   let tg = false, tgErr = "";
-  if (sub) { try { tg = await enablePush(false); } catch (e) { tgErr = e.message; } }
+  if (sub) { try { tg = await enablePush(true); } catch (e) { tgErr = e.message; } }
   ok(tg, "Telegram знает, куда слать уведомления (устройство зарегистрировано)", tgErr || "нажми «🔔 Включить» выше, потом проверь снова");
   // локальное тестовое уведомление
   let shown = false;
