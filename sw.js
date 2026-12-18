@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.13.0";
-const SHELL = ["./", "index.html", "app.js?v=5.13.0", "voice.js?v=5.13.0", "privacy.js?v=5.13.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.13.0", "vendor/calls.js?v=5.13.0", "voice-worklet.js?v=5.13.0", "video-fx.js?v=5.13.0"];
+const V = "vg-5.13.1";
+const SHELL = ["./", "index.html", "app.js?v=5.13.1", "voice.js?v=5.13.1", "privacy.js?v=5.13.1", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.13.1", "vendor/calls.js?v=5.13.1", "voice-worklet.js?v=5.13.1", "video-fx.js?v=5.13.1"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
@@ -33,6 +33,16 @@ function pushTarget(custom = {}) {
   if (custom.from_id) return String(custom.from_id);
   return "";
 }
+const IS_SAFARI = /Safari/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
+async function blink(title = "VortexGram", body = "", chat = "") {
+  await self.registration.showNotification(title, { body, tag: "vg-silent", silent: true, data: { chat } });
+  await new Promise((r) => setTimeout(r, 800));
+  (await self.registration.getNotifications({ tag: "vg-silent" })).forEach((n) => n.close());
+}
+// Safari иногда сам меняет подписку — запоминаю, приложение перерегистрирует её в Telegram при следующем открытии
+self.addEventListener("pushsubscriptionchange", (e) => {
+  e.waitUntil((async () => { const c = await caches.open("vg-badge"); await c.put("/__resub", new Response("1")); })());
+});
 // текст уведомления как в Telegram: «Дима» / «🎤 Голосовое сообщение»; в группе — «Группа» / «Дима: …»
 const KIND = { TEXT: "", NOTEXT: "Сообщение", PHOTO: "🖼 Фото", VIDEO: "📹 Видео", ROUND: "⏺ Видеосообщение", AUDIO: "🎤 Голосовое сообщение",
   VOICE: "🎤 Голосовое сообщение", DOC: "📎 Файл", STICKER: "Стикер", GIF: "GIF", CONTACT: "👤 Контакт", GEO: "📍 Геопозиция", GEOLIVE: "📍 Геопозиция в реальном времени",
@@ -62,6 +72,9 @@ self.addEventListener("push", (e) => {
       const list = (await self.registration.getNotifications()).filter((n) => n.data?.chat === chat);
       list.forEach((n) => n.close());
       await badge(-list.length);
+      // ВАЖНО для iPhone/iPad: Safari ОТЗЫВАЕТ подписку на push, если на push не показать уведомление
+      // (после нескольких «тихих» push уведомления перестают приходить совсем). Показываю и сразу убираю.
+      if (IS_SAFARI) await blink();
       return;
     }
     const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -69,10 +82,8 @@ self.addEventListener("push", (e) => {
     const { title, body } = pushText(d);
     // приложение открыто — оно само проиграет звук. Safari требует показывать уведомление на каждый push, поэтому там показываю и сразу убираю.
     if (focused) {
-      if (!/Safari/.test(self.navigator.userAgent) || /Chrome|Android/.test(self.navigator.userAgent)) return;
-      await self.registration.showNotification(title, { body, tag: "vg-focused", silent: true, data: { chat } });
-      await new Promise((r) => setTimeout(r, 1500));
-      (await self.registration.getNotifications({ tag: "vg-focused" })).forEach((n) => n.close());
+      if (!IS_SAFARI) return;
+      await blink(title, body, chat);
       return;
     }
     await self.registration.showNotification(title, {
