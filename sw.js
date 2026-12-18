@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.10.0";
-const SHELL = ["./", "index.html", "app.js?v=5.10.0", "voice.js?v=5.10.0", "privacy.js?v=5.10.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.10.0", "vendor/calls.js?v=5.10.0", "voice-worklet.js?v=5.10.0", "video-fx.js?v=5.10.0"];
+const V = "vg-5.10.1";
+const SHELL = ["./", "index.html", "app.js?v=5.10.1", "voice.js?v=5.10.1", "privacy.js?v=5.10.1", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.10.1", "vendor/calls.js?v=5.10.1", "voice-worklet.js?v=5.10.1", "video-fx.js?v=5.10.1"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
@@ -33,6 +33,24 @@ function pushTarget(custom = {}) {
   if (custom.from_id) return String(custom.from_id);
   return "";
 }
+// текст уведомления как в Telegram: «Дима» / «🎤 Голосовое сообщение»; в группе — «Группа» / «Дима: …»
+const KIND = { TEXT: "", NOTEXT: "Сообщение", PHOTO: "🖼 Фото", VIDEO: "📹 Видео", ROUND: "⏺ Видеосообщение", AUDIO: "🎤 Голосовое сообщение",
+  VOICE: "🎤 Голосовое сообщение", DOC: "📎 Файл", STICKER: "Стикер", GIF: "GIF", CONTACT: "👤 Контакт", GEO: "📍 Геопозиция", GEOLIVE: "📍 Геопозиция в реальном времени",
+  POLL: "📊 Опрос", QUIZ: "📊 Викторина", GAME: "🎮 Игра", INVOICE: "💳 Счёт", PHOTOS: "🖼 Фото", VIDEOS: "📹 Видео", DOCS: "📎 Файлы", PLAYLIST: "🎵 Музыка",
+  FWDS: "↪️ Пересланные сообщения", MUSIC: "🎵 Музыка", STORY: "📸 История", PHOTO_SECRET: "🖼 Секретное фото", VIDEO_SECRET: "📹 Секретное видео" };
+function pushText(d) {
+  const k = String(d.loc_key || ""), a = d.loc_args || [];
+  if (k.startsWith("PHONE_CALL")) return { title: a[0] || "VortexGram", body: k.includes("VIDEO") ? "📹 Видеозвонок" : "📞 Звонок" };
+  const m = k.match(/^(CHAT_|CHANNEL_|PINNED_)?MESSAGE_([A-Z_]+)$/);
+  if (m) {
+    const kind = m[2], group = m[1] === "CHAT_", channel = m[1] === "CHANNEL_";
+    const text = kind === "TEXT" ? (group ? a[2] : a[1]) : kind === "STICKER" ? "Стикер " + ((group ? a[2] : a[1]) || "") : (KIND[kind] || d.message || "Сообщение");
+    if (group) return { title: a[1] || "Группа", body: `${a[0] || ""}: ${text || ""}` };
+    if (channel) return { title: a[0] || "Канал", body: text || "" };
+    return { title: a[0] || d.title || "VortexGram", body: text || d.message || "" };
+  }
+  return { title: d.title || a[0] || "VortexGram", body: d.message || d.description || "Новое сообщение" };
+}
 self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
     let p = {};
@@ -48,8 +66,7 @@ self.addEventListener("push", (e) => {
     }
     const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const focused = clientsList.some((c) => c.focused && c.visibilityState === "visible");
-    const title = d.title || "VortexGram";
-    const body = d.message || d.description || (d.loc_key && d.loc_key.startsWith("PHONE_CALL") ? "📞 Звонок" : "Новое сообщение");
+    const { title, body } = pushText(d);
     // приложение открыто — оно само проиграет звук. Safari требует показывать уведомление на каждый push, поэтому там показываю и сразу убираю.
     if (focused) {
       if (!/Safari/.test(self.navigator.userAgent) || /Chrome|Android/.test(self.navigator.userAgent)) return;
