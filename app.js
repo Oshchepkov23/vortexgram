@@ -1,10 +1,10 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.8.1";
-import * as P from "./privacy.js?v=5.8.1";
+import * as V from "./voice.js?v=5.8.2";
+import * as P from "./privacy.js?v=5.8.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.8.1";
+const TG_URL = "./vendor/telegram.js?v=5.8.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.8.1";
+const APP_VERSION = "5.8.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1007,7 +1007,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.8.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.8.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1029,7 +1029,7 @@ async function fxMicStream(constraints) {
   if (!constraints?.audio) return raw;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.8.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.8.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1038,7 +1038,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.8.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.8.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1051,7 +1051,14 @@ async function findGroupCall(c) {
   const A = TG.Api, e = c.entity;
   const full = e.className === "Channel" ? await client.invoke(new A.channels.GetFullChannel({ channel: e }))
     : await client.invoke(new A.messages.GetFullChat({ chatId: e.id }));
-  return full.fullChat.call || null;
+  const call = full.fullChat.call || null;
+  if (!call) return null;
+  // звонок в карточке чата может быть уже завершённым — проверяю, живой ли он
+  try {
+    const g = await client.invoke(new A.phone.GetGroupCall({ call, limit: 1 }));
+    if (g?.call?.className === "GroupCallDiscarded") return null;
+  } catch (e) { if (/GROUPCALL_INVALID|GROUPCALL_ALREADY_DISCARDED/.test(String(e.errorMessage || e.message))) return null; }
+  return call;
 }
 
 async function voiceChat(c = current, video = false) {
@@ -1077,7 +1084,7 @@ async function voiceChat(c = current, video = false) {
     GC = { log: [], t0: Date.now(), chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, conn: false, wantCam: video, state: "подключаюсь…" };
     callBar();
     const myId = String(me.id);
-    const params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
+    let params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
     if (!params) throw new Error("браузер не смог подготовить звук");
     GC.ssrc = params.ssrc;
     // сервер голосовых чатов Telegram иногда отвечает 500 / Timeout — пробую ещё раз сам (до 4 попыток)
@@ -1094,6 +1101,12 @@ async function voiceChat(c = current, video = false) {
         GC.state = `сервер Telegram не ответил — пробую ещё раз (${tryN + 1}/4)…`; callBar();
         await new Promise((r) => setTimeout(r, 1500 * tryN));
         if (!GC) return;
+        if (tryN >= 2) { // со 2-й неудачи — заново: свежий звонок и новые параметры соединения
+          try { const fresh = await findGroupCall(c); if (fresh) { call = fresh; GC.call = call; } } catch {}
+          try { VC.leaveGroupCall(); } catch {}
+          const p2 = await VC.joinGroupCall(myId, ctx, el, onCallUpdate).catch(() => null);
+          if (p2) { params = p2; GC.ssrc = p2.ssrc; callLog("новые параметры соединения, ssrc " + p2.ssrc); }
+        }
       }
     }
     for (const u of res.updates || []) await onCallRaw(u);
@@ -1158,7 +1171,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.8.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.8.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1889,7 +1902,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.8.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.8.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2288,7 +2301,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.8.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.8.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2357,7 +2370,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.8.1");
+  RXmod = RXmod || await import("./relax.js?v=5.8.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
