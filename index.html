@@ -40,6 +40,16 @@ body.lighttheme .hint { color: var(--dim); }
 @keyframes recpulse { 50% { box-shadow: 0 0 0 .5em #e11d4833; } }
 .recrow { padding: .6em 0; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .5em; align-items: center; justify-content: space-between; }
 .recrow > div:first-child { flex: 1; min-width: 12em; } .recbtns { display: flex; gap: .3em; } .recbtns button { width: 2.6em; }
+/* запись кружка */
+#roundrec { position: fixed; inset: 0; z-index: 85; background: #000d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2em; }
+#roundrec .rr-wrap { position: relative; width: min(80vw, 22em); aspect-ratio: 1; }
+#roundrec canvas.rr-view { width: 100%; height: 100%; border-radius: 50%; display: block; transform: scaleX(-1); background: #111; }
+#roundrec svg { position: absolute; inset: -.5em; width: calc(100% + 1em); height: calc(100% + 1em); transform: rotate(-90deg); pointer-events: none; }
+#roundrec .rr-time { color: #fff; font-size: 1.3em; font-variant-numeric: tabular-nums; }
+#roundrec .rr-time i { display: inline-block; width: .7em; height: .7em; border-radius: 50%; background: #ef4444; margin-right: .4em; animation: recpulse 1s infinite; }
+#roundrec .rr-btns { display: flex; gap: .8em; flex-wrap: wrap; justify-content: center; }
+#roundrec .rr-btns button { padding: .7em 1.1em; border-radius: 2em; font-size: 1em; }
+#roundrec .rr-send { background: var(--acc); color: #fff; }
 /* всплывашка как уведомление iOS: стекло, аватар со значком приложения, имя, «сейчас», текст */
 #island { position: fixed; z-index: 80; top: max(.5em, env(safe-area-inset-top)); left: 50%; transform: translate(-50%, -140%) scale(.92);
   width: min(30em, 94vw); display: flex; gap: .75em; align-items: flex-start; padding: .8em 1em; border-radius: 1.6em;
@@ -348,6 +358,7 @@ input[type=range] { padding: 0; }
       <button class="flat" id="attach" title="Файл">📎</button>
       <textarea id="input" rows="1" placeholder="Сообщение…"></textarea>
       <div id="recbar" class="hidden"><div class="dot"></div><span id="rectime">0:00</span><span id="recvoice" style="color:var(--dim);font-weight:400"></span></div>
+      <button class="flat" id="roundbtn" title="Видеосообщение (кружок)">⭕</button>
       <button class="flat" id="mic" title="Голосовое с эффектом">🎙</button>
       <button class="flat" id="send" title="Отправить">➤</button>
     </div>
@@ -355,6 +366,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.12.0"></script>
+<script type="module" src="app.js?v=5.13.0"></script>
 </body>
 </html>

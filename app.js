@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.12.0";
-import * as P from "./privacy.js?v=5.12.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.12.0";
+import * as V from "./voice.js?v=5.13.0";
+import * as P from "./privacy.js?v=5.13.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.13.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.12.0";
+const TG_URL = "./vendor/telegram.js?v=5.13.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.12.0";
+const APP_VERSION = "5.13.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1041,7 +1041,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.12.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.13.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1070,7 +1070,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.12.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.13.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1079,7 +1079,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.12.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.13.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1213,7 +1213,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.12.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.13.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1948,7 +1948,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.12.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.13.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2216,6 +2216,7 @@ function bindUI() {
   ]);
   $("#filepick").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length && current) sendFiles(f); };
   $("#mic").onclick = toggleRecord;
+  $("#roundbtn").onclick = () => roundRecorder();
   $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rec) stopRecord(false); });
   $("#callbtn").onclick = () => current?.isUser ? phoneCall(current) : voiceChat(current);
@@ -2349,7 +2350,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.12.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.13.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2418,7 +2419,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.12.0");
+  RXmod = RXmod || await import("./relax.js?v=5.13.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2907,4 +2908,73 @@ function viewer(url, type) {
   o.innerHTML = type === "img" ? `<img src="${url}">` : `<video src="${url}" controls autoplay playsinline></video>`;
   o.onclick = (e) => { if (e.target === o || e.target.tagName === "IMG") o.remove(); };
   document.body.append(o);
+}
+
+
+// ================= ⭕ кружки (видеосообщения), как в Telegram =================
+// Фронтальная камера → квадрат 384×384 → MP4 (H.264) до 60 сек → отправка как «кружок» (roundMessage).
+// Можно скрыть фон нейросетью (анти-OSINT) — как в видеозвонках.
+async function roundRecorder() {
+  if (!current) return;
+  if (!window.MediaRecorder) return info("⭕ Кружок", "Это устройство не умеет записывать видео. Нужна iOS/iPadOS 14.5 или новее.");
+  const c = current, MAX = 60, SZ = 384;
+  const o = document.createElement("div"); o.id = "roundrec";
+  o.innerHTML = `<div class="rr-wrap"><canvas class="rr-view" width="${SZ}" height="${SZ}"></canvas>
+      <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="none" stroke="#ffffff22" stroke-width="2.5"/><circle class="rr-prog" cx="50" cy="50" r="48" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke-linecap="round"/></svg></div>
+    <div class="rr-time"><i></i><span>0:00</span> / 1:00</div>
+    <div class="rr-btns"><button class="rr-cancel">✕ Отмена</button><button class="rr-flip">🔄 Камера</button><button class="rr-bg">🌫 Фон: ${S.roundBg ? "скрыт" : "как есть"}</button><button class="rr-send">➤ Отправить</button></div>`;
+  document.body.append(o);
+  const view = o.querySelector(".rr-view"), vctx = view.getContext("2d");
+  let facing = "user", cam = null, mic = null, vfx = null, src = null, rec = null, chunks = [], t0 = 0, raf = 0, stopped = false;
+  const vid = document.createElement("video"); vid.muted = true; vid.playsInline = true;
+  async function openCam() {
+    cam?.getTracks().forEach((t) => t.stop()); try { vfx?.stop(); } catch {} vfx = null;
+    cam = await (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))({ video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 720 } }, audio: false });
+    src = cam;
+    if (S.roundBg) { // фон скрыт нейросетью
+      try { const M = VFXmod || (VFXmod = await import("./video-fx.js?v=" + APP_VERSION)); vfx = new M.VideoFX({ bg: S.videoBg && S.videoBg !== "none" ? S.videoBg : "blur" }); src = await vfx.start(cam); } catch (e) { toast("Скрыть фон не получилось — пишу как есть"); }
+    }
+    vid.srcObject = src; await vid.play().catch(() => {});
+    view.style.transform = facing === "user" ? "scaleX(-1)" : "none";
+  }
+  const draw = () => { // центр кадра → квадрат
+    if (stopped) return;
+    const w = vid.videoWidth, h = vid.videoHeight;
+    if (w && h) { const s = Math.min(w, h); vctx.drawImage(vid, (w - s) / 2, (h - s) / 2, s, s, 0, 0, SZ, SZ); }
+    if (rec) { const el = (performance.now() - t0) / 1000; o.querySelector(".rr-time span").textContent = fmtDur(Math.min(MAX, Math.floor(el)));
+      o.querySelector(".rr-prog").style.strokeDashoffset = String(301.6 * (1 - Math.min(1, el / MAX))); if (el >= MAX) finish(true); }
+    raf = requestAnimationFrame(draw);
+  };
+  const close = () => { stopped = true; cancelAnimationFrame(raf); try { rec?.state !== "inactive" && rec?.stop(); } catch {} cam?.getTracks().forEach((t) => t.stop()); mic?.getTracks().forEach((t) => t.stop()); try { vfx?.stop(); } catch {} o.remove(); };
+  async function finish(send) {
+    if (!rec || rec.__done) return; rec.__done = true;
+    const dur = Math.max(1, Math.round((performance.now() - t0) / 1000));
+    await new Promise((ok) => { rec.onstop = ok; rec.stop(); });
+    const mime = rec.mimeType || "video/mp4"; close();
+    if (!send) return;
+    const blob = new Blob(chunks, { type: mime });
+    if (blob.size < 3000) return toast("Кружок получился пустым");
+    toast("⭕ Отправляю кружок…", 15000);
+    try {
+      const ext = /mp4/.test(mime) ? "mp4" : "webm";
+      const f = new TG.CustomFile(`round.${ext}`, blob.size, "", TG.Buffer.from(await blob.arrayBuffer()));
+      await client.sendFile(c.entity, { file: f, videoNote: true, silent: S.silent, supportsStreaming: true,
+        attributes: [new TG.Api.DocumentAttributeVideo({ roundMessage: true, supportsStreaming: true, duration: dur, w: SZ, h: SZ })] });
+      toast("⭕ Кружок отправлен"); if (current === c) openChat(c);
+    } catch (e) { toast("Не отправилось: " + (e.errorMessage || e.message)); }
+  }
+  o.querySelector(".rr-cancel").onclick = () => { if (rec) finish(false); else close(); };
+  o.querySelector(".rr-send").onclick = () => finish(true);
+  o.querySelector(".rr-flip").onclick = async () => { facing = facing === "user" ? "environment" : "user"; await openCam().catch(() => {}); };
+  o.querySelector(".rr-bg").onclick = async (e) => { S.roundBg = !S.roundBg; save(); e.target.textContent = "🌫 Фон: " + (S.roundBg ? "скрыт" : "как есть"); await openCam().catch(() => {}); };
+  try {
+    await openCam();
+    mic = await (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+  } catch (e) { close(); return info("⭕ Кружок", "Нет доступа к камере или микрофону: " + (e.message || e)); }
+  draw();
+  const stream = new MediaStream([view.captureStream(30).getVideoTracks()[0], ...mic.getAudioTracks()]);
+  const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 1_000_000, audioBitsPerSecond: 64000 } : undefined);
+  rec.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+  rec.start(500); t0 = performance.now();
 }
