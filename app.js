@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.10.2";
-import * as P from "./privacy.js?v=5.10.2";
-import { THEMES, applyTheme } from "./themes.js?v=5.10.2";
+import * as V from "./voice.js?v=5.11.0";
+import * as P from "./privacy.js?v=5.11.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.11.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.10.2";
+const TG_URL = "./vendor/telegram.js?v=5.11.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.10.2";
+const APP_VERSION = "5.11.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1032,7 +1032,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.10.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.11.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1061,7 +1061,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.10.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.11.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1070,7 +1070,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.10.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.11.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1116,6 +1116,7 @@ async function voiceChat(c = current, video = false) {
     GC = { log: [], t0: Date.now(), chat: c, call, ctx, el, q: Promise.resolve(), people: new Map(), speaking: {}, muted: true, conn: false, wantCam: video, state: "подключаюсь…" };
     callBar();
     const myId = String(me.id);
+    groupAudioTap(ctx);
     let params = await VC.joinGroupCall(myId, ctx, el, onCallUpdate);
     if (!params) throw new Error("браузер не смог подготовить звук");
     GC.ssrc = params.ssrc;
@@ -1203,7 +1204,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.10.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.11.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1223,7 +1224,7 @@ async function pickCallVoice() {
   fxSet(v); toast("🎭 Голос: " + v); callBar(); phoneBar();
 }
 async function leaveVoiceChat(quiet = false) {
-  if (!GC) return; const g = GC; GC = null; lastCallLog = g.log; keepAwake(false);
+  if (!GC) return; if (CREC) await callRecStop(); const g = GC; GC = null; lastCallLog = g.log; keepAwake(false);
   clearInterval(g.timer);
   try { VC?.leaveGroupCall(); } catch { /* */ }
   try { await client.invoke(new TG.Api.phone.LeaveGroupCall({ call: g.call, source: g.ssrc || 0 })); } catch { /* */ }
@@ -1238,10 +1239,10 @@ function callBar() {
   if (!b) {
     b = document.createElement("div"); b.id = "callbar"; document.body.append(b);
     b.innerHTML = `<div class="cb-top"><b></b><span class="cb-st"></span></div><div class="cb-vids"></div><div class="cb-people"></div>
-      <div class="cb-btns"><button id="cbmic"></button><button id="cbcam"></button><button id="cbvfx">✨</button><button id="cbvoice"></button>
+      <div class="cb-btns"><button id="cbmic"></button><button id="cbcam"></button><button id="cbvfx">✨</button><button id="cbvoice"></button><button id="cbrec">⏺ Запись</button>
       <button id="cbleave" style="background:#c0392b;color:#fff">📞 Выйти</button></div>`;
     b.querySelector("#cbmic").onclick = toggleCallMic; b.querySelector("#cbcam").onclick = toggleGroupCam;
-    b.querySelector("#cbvfx").onclick = pickVideoFx; b.querySelector("#cbvoice").onclick = pickCallVoice; b.querySelector("#cbleave").onclick = () => leaveVoiceChat();
+    b.querySelector("#cbvfx").onclick = pickVideoFx; b.querySelector("#cbvoice").onclick = pickCallVoice; b.querySelector("#cbrec").onclick = callRecToggle; b.querySelector("#cbleave").onclick = () => leaveVoiceChat();
   }
   const people = [...GC.people.values()].sort((a, z) => (z.p.isSelf ? 1 : 0) - (a.p.isSelf ? 1 : 0));
   b.querySelector(".cb-top b").textContent = "🎙 " + GC.chat.title;
@@ -1250,6 +1251,7 @@ function callBar() {
   const mic = b.querySelector("#cbmic"); mic.className = GC.muted ? "" : "main"; mic.textContent = GC.muted ? "🎤 Говорить" : "🔇 Замолчать";
   b.querySelector("#cbcam").textContent = GC.cam ? "🚫 Камера" : "🎥 Камера";
   b.querySelector("#cbvoice").textContent = "🎭 " + short(FX?.voice || "");
+  const cr = b.querySelector("#cbrec"); cr.classList.toggle("recon", !!CREC); cr.textContent = CREC ? "⏹ " + fmtDur(Math.round((Date.now() - CREC.t0) / 1000)) : "⏺ Запись";
   // плитки с видео: создаю/убираю, не пересоздавая каждый раз (иначе видео мигает)
   const box = b.querySelector(".cb-vids"), want = new Map();
   for (const { p, name } of people) {
@@ -1504,7 +1506,7 @@ async function togglePhoneMic() {
 }
 function failCall(text, e) { console.warn(text, e); callLog("ошибка: " + text + (e ? " — " + (e.message || e) : "")); hangUp().then(() => info("📞 " + text, e && e !== "protocol" ? String(e.message || e) : "")); }
 async function hangUp(quiet = false, remote = false, why = "") {
-  if (!PC) return; const p = PC; PC = null;
+  if (!PC) return; if (CREC) await callRecStop(); const p = PC; PC = null; caStop();
   p.log.push(`${fmtDur(Math.round((Date.now() - p.t0) / 1000))}  ${remote ? "завершил собеседник/сервер" : "звонок завершён на этом устройстве"}`); lastCallLog = p.log;
   clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false); setTimeout(() => audioMode("auto"), 1500);
   tone(null); clearInterval(p.tick); clearInterval(lvlT);
@@ -1610,6 +1612,7 @@ const IC = {
   camoff: '<rect x="2.5" y="6" width="13" height="12" rx="3.2"/><path d="M17 10.2l3.6-2.4a.9.9 0 0 1 1.4.75v6.9a.9.9 0 0 1-1.4.75L17 13.8z"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   fx: '<path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9zM5 15l.7 1.6 1.6.7-1.6.7L5 19.6l-.7-1.6L2.7 17.3l1.6-.7z"/>',
   voice: '<path d="M4 4h7v7.5c0 2.5-1.6 4.5-3.5 4.5S4 14 4 11.5zM13 8h7v7.5c0 2.5-1.6 4.5-3.5 4.5S13 18 13 15.5z" opacity=".95"/><circle cx="6" cy="8" r=".9" fill="#000"/><circle cx="9" cy="8" r=".9" fill="#000"/><circle cx="15" cy="12" r=".9" fill="#000"/><circle cx="18" cy="12" r=".9" fill="#000"/>',
+  rec: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   bell: '<path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${IC[k]}</svg>`;
@@ -1628,11 +1631,11 @@ function phoneBar() {
       <div class="pb-emo"></div><div class="pb-hint">сверь эмодзи с собеседником — если одинаковые, звонок защищён</div>
       <div class="cb-btns">${incoming
         ? rbtn("pbno", "hang", "Отклонить", "red") + rbtn("pbsil", "bell", "Тише") + rbtn("pbyes", "phone", "Принять", "green")
-        : rbtn("pbmic", "mic", "Микрофон") + rbtn("pbcam", "cam", "Камера") + rbtn("pbvfx", "fx", "Эффекты") + rbtn("pbvoice", "voice", "Голос") + rbtn("pbend", "hang", "Завершить", "red")}</div>`;
+        : rbtn("pbmic", "mic", "Микрофон") + rbtn("pbcam", "cam", "Камера") + rbtn("pbvfx", "fx", "Эффекты") + rbtn("pbvoice", "voice", "Голос") + rbtn("pbrec", "rec", "Запись") + rbtn("pbend", "hang", "Завершить", "red")}</div>`;
     const ch = chats.get(String(PC.user?.id || ""));
     avaEl(b.querySelector(".pb-ava"), PC.title, String(PC.user?.id || PC.title), ch?.ava);
     if (incoming) { b.querySelector("#pbno").onclick = () => hangUp(); b.querySelector("#pbyes").onclick = acceptIncoming; b.querySelector("#pbsil").onclick = (e) => { ring(false); e.currentTarget.disabled = true; }; }
-    else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbcam").onclick = togglePhoneCam; b.querySelector("#pbvfx").onclick = pickVideoFx; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbend").onclick = () => hangUp(); }
+    else { b.querySelector("#pbmic").onclick = togglePhoneMic; b.querySelector("#pbcam").onclick = togglePhoneCam; b.querySelector("#pbvfx").onclick = pickVideoFx; b.querySelector("#pbvoice").onclick = pickCallVoice; b.querySelector("#pbrec").onclick = callRecToggle; b.querySelector("#pbend").onclick = () => hangUp(); }
   }
   const vids = PC.connected ? VC?.getStreams?.() : null;
   const rv = PC.remoteVideo && vids?.video, sv = PC.cam && vids?.ownVideo;
@@ -1644,6 +1647,7 @@ function phoneBar() {
   b.querySelector(".pb-st").textContent = PC.reconnecting ? "🟠 связь пропала, восстанавливаю…" : PC.connected ? "🟢 " + fmtDur(Math.round((Date.now() - PC.since) / 1000)) + (PC.remoteMuted ? " · у собеседника выключен микрофон" : "") : PC.status;
   b.querySelector(".pb-emo").textContent = PC.emojis || "";
   b.querySelector(".pb-hint").style.display = PC.emojis ? "" : "none";
+  const rb = b.querySelector("#pbrec"); if (rb) { rb.disabled = !PC.connected; rb.classList.toggle("recon", !!CREC); setRb(b, "#pbrec", "rec", CREC ? "⏺ " + fmtDur(Math.round((Date.now() - CREC.t0) / 1000)) : "Запись", !CREC); }
   const mic = b.querySelector("#pbmic");
   if (mic) { mic.disabled = !PC.connected; setRb(b, "#pbmic", PC.muted ? "micoff" : "mic", PC.muted ? "Без звука" : "Микрофон", PC.muted); b.querySelector("#pbvoice .rl").textContent = short(FX?.voice || S.voicePreset).replace("Мой голос (без эф…", "Мой голос"); }
 }
@@ -1935,7 +1939,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.10.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.11.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2226,6 +2230,7 @@ function bindUI() {
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
     ["🎨 Темы оформления (100)", themeDialog],
+    ["📼 Записи звонков", recordingsDialog],
     ["⚙ Настройки и размер текста", settingsDialog],
     ["🔔 Уведомления и звук", privacyDialog],
     ["📋 Журнал последнего звонка", showCallLog],
@@ -2335,7 +2340,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.10.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.11.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2404,7 +2409,7 @@ function pcSettingsBlock() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.10.2");
+  RXmod = RXmod || await import("./relax.js?v=5.11.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -2533,6 +2538,7 @@ function startCallWatch() {
       if (FX.sleepy >= 3) { FX.sleepy = 0; FX.voice = PLAIN_VOICE; FX.node = null; toast("🎭 Эффект голоса отключён — без него тебя слышно", 5000); remic("эффект голоса не работает"); } }
     else if (FX) FX.sleepy = 0;
     document.querySelectorAll("audio").forEach((a) => { if (a.srcObject && a.paused) a.play().catch(() => {}); });
+    try { if (PC?.connected) caBindP2p(); } catch (e) { if (n % 10 === 1) callLog("чистый звук: " + e.message); }
     // микрофон
     for (const r of FX?.raws || []) for (const t of r.getAudioTracks()) if (t.readyState === "ended" || t.muted) { if (n % 5 === 1) callLog("микрофон: " + (t.readyState === "ended" ? "отключился" : "заглушён системой")); }
     if (n % 3) return; // каждые ~6 сек — статистика
@@ -2546,8 +2552,9 @@ function startCallWatch() {
         if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") cand = r.remoteCandidateId;
       }); } catch {}
     }
-    const ds = sent - (lastStats.sent || 0), dr = recv - (lastStats.recv || 0);
-    lastStats = { sent, recv };
+    const ds = sent - (lastStats.sent || 0), dr = recv - (lastStats.recv || 0), dl = lost - (lastStats.lost || 0);
+    lastStats = { sent, recv, lost };
+    caAdapt(dl, dr); // плохая связь — сильнее вытягиваю речь
     const micOn = GC ? !GC.muted : !PC?.muted;
     callLog(`звук: мой микрофон ${micOn ? "вкл" : "выкл"}, громкость ${Math.round(myLvl * 100)}%, отправлено +${Math.round(ds / 1024)} КБ, получено +${Math.round(dr / 1024)} КБ, громкость собеседника ${Math.round(lvl * 100)}%` + (lost ? `, потеряно пакетов ${lost}` : ""));
     if (n === 9 && ds === 0) toast("🎙 Твой голос не уходит — проверь доступ к микрофону (☰ → 📋 Журнал звонка)", 5000);
@@ -2631,4 +2638,150 @@ async function pushCheck() {
   ok(shown, "Тестовое уведомление отправлено (должно появиться сверху)", "проверь «Фокусирование»/«Не беспокоить» на iPad");
   rows.push("\nℹ️ Важно: Telegram НЕ присылает уведомление, пока ты в сети на другом устройстве (телефон, Telegram на этом же iPad, ПК) — он считает, что ты уже видишь сообщение.\nПроверка: закрой все Telegram-приложения, заблокируй iPad на 1–2 минуты и попроси друга написать тебе.");
   info("🧪 Проверка уведомлений", rows.join("\n"));
+}
+
+
+// ================= 🎧 «Чистый звук» и ⏺ запись разговора =================
+// Голос собеседника проходит через фильтры речи: срезаю гул и шипение, выделяю разборчивость (2–4 кГц),
+// выравниваю громкость компрессором. При плохой связи (потери пакетов) усиление речи становится сильнее.
+// Пропавшие слова вернуть нельзя (их нет в пришедших данных), но тихие и «жёваные» станут разборчивее.
+function clarity(ctx) {
+  const f = (type, freq, q, g) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = freq; if (q) n.Q.value = q; if (g !== undefined) n.gain.value = g; return n; };
+  const hp = f("highpass", 110, 0.7), lp = f("lowpass", 7800, 0.7), mud = f("peaking", 320, 1, -3), pres = f("peaking", 2800, 0.9, 4), air = f("highshelf", 5000, 0, 1.5);
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -30; comp.knee.value = 12; comp.ratio.value = 3.5; comp.attack.value = 0.004; comp.release.value = 0.2;
+  const make = ctx.createGain(); make.gain.value = 1.5;
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+  hp.connect(mud).connect(pres).connect(air).connect(lp).connect(comp).connect(make).connect(lim);
+  return { input: hp, output: lim, pres, comp, make };
+}
+let CA = null; // звук звонка 1-на-1: { ctx, chain, src, stream, el }
+function caCtx() { if (!CA) CA = { ctx: new (window.AudioContext || window.webkitAudioContext)() }; if (CA.ctx.state !== "running") CA.ctx.resume().catch(() => {}); return CA; }
+function caBindP2p() {
+  const el = VC?.getRemoteAudioP2p?.(); const st = el?.srcObject;
+  if (!el || !st || !st.getAudioTracks().length) return;
+  const on = S.clearVoice !== false;
+  const ca = caCtx();
+  if (ca.stream !== st) {
+    try { ca.src?.disconnect(); } catch {}
+    ca.chain = ca.chain || clarity(ca.ctx);
+    ca.raw = ca.raw || ca.ctx.createGain(); // без фильтров — если «чистый звук» выключен
+    ca.out = ca.out || ca.ctx.createGain();
+    ca.src = ca.ctx.createMediaStreamSource(st); ca.stream = st;
+    ca.src.connect(ca.chain.input); ca.src.connect(ca.raw);
+    ca.chain.output.connect(ca.out); ca.out.connect(ca.ctx.destination);
+    callLog("чистый звук: подключён к голосу собеседника");
+  }
+  // играет либо наш обработанный звук, либо обычный — не оба сразу
+  try { ca.chain.output.disconnect(ca.out); } catch {} try { ca.raw.disconnect(ca.out); } catch {}
+  (on ? ca.chain.output : ca.raw).connect(ca.out);
+  el.muted = true; // элемент нужен, чтобы звук «шёл», но слышно его через наш обработчик
+  ca.el = el;
+}
+function caStop() { if (!CA) return; try { if (CA.el) CA.el.muted = false; CA.src?.disconnect(); CA.ctx.close(); } catch {} CA = null; }
+function caAdapt(lostDelta, recvDelta) {
+  const ch = CA?.chain || GC?.chain; if (!ch) return;
+  const bad = lostDelta > 25 || (recvDelta > 0 && recvDelta < 6000); // теряются пакеты или звук «тонкий»
+  const t = (CA?.ctx || GC?.ctx).currentTime;
+  ch.pres.gain.setTargetAtTime(bad ? 7 : 4, t, 0.5); ch.comp.threshold.setTargetAtTime(bad ? -38 : -30, t, 0.5); ch.make.gain.setTargetAtTime(bad ? 1.9 : 1.5, t, 0.5);
+  if (bad !== !!CA?.bad && bad !== !!GC?.bad) { callLog(bad ? "связь слабая — усиливаю разборчивость речи" : "связь нормальная — обычная обработка"); }
+  if (CA) CA.bad = bad; if (GC) GC.bad = bad;
+}
+// голосовой чат: всё, что движок отправляет в динамик, сначала идёт через наш вход (фильтры + запись)
+const AN_CONNECT = AudioNode.prototype.connect;
+if (!AudioNode.prototype.__vg) {
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    if (dest instanceof AudioDestinationNode && dest.context.__vgIn && this !== dest.context.__vgOut) return AN_CONNECT.call(this, dest.context.__vgIn, ...rest);
+    return AN_CONNECT.call(this, dest, ...rest);
+  };
+  AudioNode.prototype.__vg = true;
+}
+function groupAudioTap(ctx) {
+  const input = ctx.createGain(), chain = clarity(ctx), raw = ctx.createGain(), out = ctx.createGain();
+  input.connect(chain.input); input.connect(raw);
+  ctx.__vgIn = input; ctx.__vgOut = out;
+  AN_CONNECT.call(out, ctx.destination);
+  const set = () => { try { chain.output.disconnect(out); } catch {} try { raw.disconnect(out); } catch {} AN_CONNECT.call(S.clearVoice !== false ? chain.output : raw, out); };
+  set();
+  Object.assign(GC || {}, { chain, tapOut: out, setClear: set });
+  if (GC) GC.tapOut = out;
+}
+
+// ---------- ⏺ запись ----------
+let CREC = null;
+async function callRecToggle() { if (CREC) return callRecStop(); return callRecStart(); }
+async function callRecStart() {
+  if (!PC?.connected && !GC) return toast("Запись — во время звонка или голосового чата");
+  if (!window.MediaRecorder) return info("⏺ Запись", "Это устройство не умеет записывать звук. Нужна iOS/iPadOS 14.5 или новее.");
+  let ctx, dest, inputs = [];
+  if (GC) { ctx = GC.ctx; dest = ctx.createMediaStreamDestination(); AN_CONNECT.call(GC.tapOut, dest); }
+  else { const ca = caCtx(); caBindP2p(); ctx = ca.ctx; dest = ctx.createMediaStreamDestination(); AN_CONNECT.call(ca.out || ca.chain.output, dest); }
+  // мой голос — то, что реально уходит собеседнику (с эффектом, если он включён)
+  const mine = GC ? VC?.getUserStreams?.(String(me.id))?.audio : VC?.getStreams?.()?.ownAudio;
+  if (mine?.getAudioTracks().length) { const s = ctx.createMediaStreamSource(mine), g = ctx.createGain(); g.gain.value = 0.9; s.connect(g); AN_CONNECT.call(g, dest); inputs.push(s); }
+  const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+  const rec = new MediaRecorder(dest.stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : undefined);
+  const chunks = []; rec.ondataavailable = (e) => e.data?.size && chunks.push(e.data);
+  rec.start(1000);
+  const title = GC ? GC.chat.title : PC.title, chat = GC ? GC.chat : chats.get(String(PC.user?.id || ""));
+  CREC = { rec, chunks, dest, inputs, mime: rec.mimeType || mime, t0: Date.now(), title, kind: GC ? "Голосовой чат" : PC.video ? "Видеозвонок" : "Звонок" };
+  callLog("запись: началась (" + (CREC.mime || "стандарт") + ")");
+  if (S.recNotify !== false && chat) { try { await client.sendMessage(chat.entity, { message: "🔴 Разговор записывается (VortexGram)" }); } catch {} }
+  toast(S.recNotify !== false ? "⏺ Запись идёт — собеседник получил сообщение об этом" : "⏺ Запись идёт. По закону собеседника нужно предупредить", 5000);
+  GC ? callBar() : phoneBar();
+  CREC.tick = setInterval(() => (GC ? callBar() : phoneBar()), 1000);
+}
+async function callRecStop() {
+  const r = CREC; if (!r) return; CREC = null; clearInterval(r.tick);
+  await new Promise((ok) => { r.rec.onstop = ok; try { r.rec.stop(); } catch { ok(); } });
+  r.inputs.forEach((n) => { try { n.disconnect(); } catch {} });
+  const blob = new Blob(r.chunks, { type: r.mime || "audio/webm" }), dur = Math.round((Date.now() - r.t0) / 1000);
+  if (blob.size < 2000) { toast("⏺ Запись пустая — не сохранил"); return; }
+  await recSave({ id: Date.now(), title: r.title, kind: r.kind, date: r.t0, dur, mime: blob.type }, blob);
+  toast(`💾 Запись сохранена (${fmtDur(dur)}) — ☰ → 📼 Записи звонков`, 5000);
+  if (PC) phoneBar(); if (GC) callBar();
+}
+// хранение: отдельная база; если стоит замок — запись шифруется ключом сейфа (AES-256-GCM)
+function recDB() { return new Promise((ok, no) => { const q = indexedDB.open("vg-recs", 1); q.onupgradeneeded = () => q.result.createObjectStore("r", { keyPath: "id" }); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); }
+async function recSave(meta, blob) {
+  let data = await blob.arrayBuffer(), enc = false;
+  if (typeof VK !== "undefined" && VK) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, VK, data); data = new Blob([iv, ct]).arrayBuffer ? await new Blob([iv, ct]).arrayBuffer() : ct; enc = true; }
+  const db = await recDB(); await new Promise((ok, no) => { const t = db.transaction("r", "readwrite"); t.objectStore("r").put({ ...meta, enc, data }); t.oncomplete = ok; t.onerror = () => no(t.error); });
+}
+async function recAll() { const db = await recDB(); return new Promise((ok) => { const q = db.transaction("r").objectStore("r").getAll(); q.onsuccess = () => ok(q.result.sort((a, b) => b.id - a.id)); q.onerror = () => ok([]); }); }
+async function recBlob(r) {
+  let d = r.data;
+  if (r.enc) { if (typeof VK === "undefined" || !VK) throw new Error("сначала разблокируй VortexGram"); const b = new Uint8Array(d); d = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, VK, b.slice(12)); }
+  return new Blob([d], { type: r.mime });
+}
+async function recDel(id) { const db = await recDB(); await new Promise((ok) => { const t = db.transaction("r", "readwrite"); t.objectStore("r").delete(id); t.oncomplete = ok; }); }
+async function recordingsDialog() {
+  const d = document.createElement("div");
+  const draw = async () => {
+    const list = await recAll();
+    d.innerHTML = (list.length ? list.map((r) => `<div class="recrow" data-id="${r.id}">
+        <div><b>${esc(r.kind === "Голосовой чат" ? "🎙" : r.kind === "Видеозвонок" ? "🎥" : "📞")} ${esc(r.title)}</b><br><small class="hint">${new Date(r.date).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${fmtDur(r.dur)}${r.enc ? " · 🔐" : ""}</small></div>
+        <div class="recbtns"><button data-a="play">▶</button><button data-a="save">💾</button><button data-a="del">🗑</button></div>
+        <audio controls preload="none" style="display:none;width:100%;margin-top:.4em"></audio></div>`).join("")
+      : `<div class="hint">Записей пока нет. Во время звонка или голосового чата нажми <b>⏺ Запись</b>.</div>`) +
+      `<label class="ck" style="margin-top:.8em"><input type="checkbox" id="recnot" ${S.recNotify !== false ? "checked" : ""}><span>Сообщать собеседнику, что идёт запись<br><span class="hint">VortexGram отправит в чат «🔴 Разговор записывается». Записывать без ведома собеседника во многих странах запрещено.</span></span></label>
+      <label class="ck"><input type="checkbox" id="clrv" ${S.clearVoice !== false ? "checked" : ""}><span>🎧 Чистый звук в звонках<br><span class="hint">убирает гул и шипение, делает речь разборчивее и ровнее по громкости; при плохой связи вытягивает речь сильнее</span></span></label>`;
+    d.querySelector("#recnot").onchange = (e) => { S.recNotify = e.target.checked; save(); };
+    d.querySelector("#clrv").onchange = (e) => { S.clearVoice = e.target.checked; save(); try { if (PC?.connected) caBindP2p(); GC?.setClear?.(); } catch {} };
+    d.querySelectorAll(".recrow").forEach((row) => row.querySelectorAll("button").forEach((b) => b.onclick = async () => {
+      const r = list.find((x) => String(x.id) === row.dataset.id); if (!r) return;
+      try {
+        if (b.dataset.a === "del") { if (await modal("Удалить запись?", esc(r.title), [["Нет", null], ["🗑 Удалить", true]])) { await recDel(r.id); draw(); } return; }
+        const blob = await recBlob(r), url = URL.createObjectURL(blob);
+        if (b.dataset.a === "play") { const a = row.querySelector("audio"); a.style.display = ""; a.src = url; a.play().catch(() => {}); }
+        else {
+          const ext = /mp4/.test(r.mime) ? "m4a" : "webm", name = `VortexGram ${r.title} ${new Date(r.date).toISOString().slice(0, 16).replace("T", " ").replace(":", "-")}.${ext}`;
+          const file = new File([blob], name, { type: r.mime });
+          if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: name }).catch(() => {});
+          else { const l = document.createElement("a"); l.href = url; l.download = name; l.click(); }
+        }
+      } catch (e) { toast("Не получилось: " + (e.message || e)); }
+    }));
+  };
+  await draw();
+  await modal("📼 Записи звонков", d, [["Закрыть", true]]);
 }

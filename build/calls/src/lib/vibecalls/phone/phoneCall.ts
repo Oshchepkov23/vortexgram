@@ -133,6 +133,11 @@ export function getStreams() {
   return state?.streams;
 }
 
+// VortexGram: элемент, который играет звук собеседника (для «чистого звука» и записи разговора)
+export function getRemoteAudioP2p() {
+  return state?.audio;
+}
+
 function updateStreams() {
   state?.onUpdate({
     ...state.remoteMediaState,

@@ -36,6 +36,10 @@ button.main { background: var(--acc); color: #fff; border: none; font-weight: 60
 body.contrast button.main { color: #000; }
 body.contrast #msgs { background: #000; }
 body.lighttheme .hint { color: var(--dim); }
+.rb.recon .ri, #cbrec.recon { color: #fff; background: #e11d48 !important; animation: recpulse 1.4s infinite; }
+@keyframes recpulse { 50% { box-shadow: 0 0 0 .5em #e11d4833; } }
+.recrow { padding: .6em 0; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .5em; align-items: center; justify-content: space-between; }
+.recrow > div:first-child { flex: 1; min-width: 12em; } .recbtns { display: flex; gap: .3em; } .recbtns button { width: 2.6em; }
 /* всплывашка как уведомление iOS: стекло, аватар со значком приложения, имя, «сейчас», текст */
 #island { position: fixed; z-index: 80; top: max(.5em, env(safe-area-inset-top)); left: 50%; transform: translate(-50%, -140%) scale(.92);
   width: min(30em, 94vw); display: flex; gap: .75em; align-items: flex-start; padding: .8em 1em; border-radius: 1.6em;
@@ -333,6 +337,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.10.2"></script>
+<script type="module" src="app.js?v=5.11.0"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ export {
   joinGroupCall, handleUpdateGroupCallConnection, handleUpdateGroupCallParticipants,
   leaveGroupCall, toggleStream, isStreamEnabled, toggleSpeaker, setVolume, getUserStreams,
 } from './src/lib/vibecalls/group/groupCall';
-export { joinPhoneCall, processSignalingMessage, stopPhoneCall, toggleStreamP2p, getStreams } from './src/lib/vibecalls/phone/phoneCall';
+export { joinPhoneCall, processSignalingMessage, stopPhoneCall, toggleStreamP2p, getStreams, getRemoteAudioP2p } from './src/lib/vibecalls/phone/phoneCall';
 export {
   createPhoneCallState, setPhoneCallSctpEnabled, destroyPhoneCallState, encodePhoneCallData, decodePhoneCallData,
   drainPhoneCallSignalingData, confirmPhoneCall, verifyPhoneCallKeyFingerprint, acceptPhoneCall, requestPhoneCall,
