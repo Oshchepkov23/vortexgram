@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.15.1";
-import * as P from "./privacy.js?v=5.15.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.15.1";
+import * as V from "./voice.js?v=5.16.0";
+import * as P from "./privacy.js?v=5.16.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.16.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.15.1";
+const TG_URL = "./vendor/telegram.js?v=5.16.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.15.1";
+const APP_VERSION = "5.16.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -643,20 +643,56 @@ async function command(t) {
   return false;
 }
 async function tgFile(f) { return new TG.CustomFile(f.name, f.size, "", TG.Buffer.from(await f.arrayBuffer())); }
-async function sendFiles(files) {
-  const c = current, removed = new Set();
+async function sendFiles(files, { caption = "", forceClean = false } = {}) {
+  const c = current, removed = new Set(), clean = S.stripMeta || forceClean;
+  let first = true;
   for (let f of files) {
     toast("🧹 Проверяю и отправляю " + f.name + "…", 15000);
-    if (S.stripMeta) { const r = await P.cleanFile(f); if (!r.untouched) { r.leaks.forEach((l) => removed.add(l)); removed.add("name"); } f = r.file; }
-    try { await client.sendFile(c.entity, { file: await tgFile(f), caption: "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); }
+    if (clean) { const r = await P.cleanFile(f); if (!r.untouched) { r.leaks.forEach((l) => removed.add(l)); removed.add("name"); } f = r.file; }
+    try { await client.sendFile(c.entity, { file: await tgFile(f), caption: first ? caption : "", silent: S.silent, forceDocument: !/^image\/(jpeg|png|webp)$/.test(f.type) }); first = false; }
     catch (e) { toast("Ошибка: " + e.message); }
   }
-  if (S.stripMeta && removed.size) {
+  if (clean && removed.size) {
     removed.delete("hidden");
     const list = [...removed].map((k) => P.LEAK_LABEL[k]).filter(Boolean);
     toast("🧹 Вырезано перед отправкой: " + (list.length ? list.join(", ") : "скрытые данные"), 6000);
   }
   if (current === c) openChat(c);
+}
+
+// ---------- 📋 вставка скопированных фото (скриншоты, картинки) — на всех устройствах ----------
+// Вставленные фото ВСЕГДА проходят анти-OSINT: картинка перерисовывается заново, поэтому GPS, модель телефона,
+// время съёмки, программа, серийные номера, автор, XMP и имя файла не уходят — даже если анти-OSINT выключен.
+function clipFiles(dt) {
+  const out = [...(dt?.files || [])];
+  if (!out.length) for (const it of dt?.items || []) if (it.kind === "file") { const f = it.getAsFile(); if (f) out.push(f); }
+  return out.filter((f) => /^image\//.test(f.type));
+}
+async function pasteDialog(files) {
+  if (!current || !files.length) return;
+  const inp = $("#input"), d = document.createElement("div"), urls = files.map((f) => URL.createObjectURL(f));
+  d.innerHTML = `<div style="display:flex;gap:.5em;flex-wrap:wrap;max-height:45vh;overflow:auto">${urls.map((u) => `<img src="${u}" style="max-width:${files.length > 1 ? "46%" : "100%"};max-height:40vh;border-radius:12px;object-fit:contain;background:#0003">`).join("")}</div>
+    <div class="field"><input id="pcap" placeholder="Подпись (необязательно)" value="${esc(inp.value)}"></div>
+    <div class="hint">🧹 Перед отправкой вырезается всё скрытое: GPS, модель телефона, дата и время, программа, серийный номер, автор, XMP и имя файла — фото перерисовывается заново.</div>`;
+  const ok = await modal(`📋 Отправить ${files.length > 1 ? files.length + " фото" : "фото"} в «${current.title}»?`, d, [["Отмена", false], ["📤 Отправить", true]]);
+  const caption = d.querySelector("#pcap").value.trim();
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  if (!ok) return;
+  if (caption && caption === inp.value.trim()) { inp.value = ""; inp.dispatchEvent(new Event("input")); }
+  await sendFiles(files.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `photo${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type }))), { caption, forceClean: true });
+}
+async function pasteFromClipboard() {
+  if (!current) return;
+  if (!navigator.clipboard?.read) return toast("Здесь нельзя прочитать буфер — нажми в поле сообщения и выбери «Вставить»");
+  try {
+    const files = [];
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => /^image\//.test(t)); if (!type) continue;
+      const blob = await item.getType(type); files.push(new File([blob], "image." + (type.split("/")[1] || "png"), { type }));
+    }
+    if (!files.length) return toast("В буфере нет фото — сначала скопируй картинку или скриншот");
+    pasteDialog(files);
+  } catch (e) { toast(/denied|NotAllowed/i.test(String(e)) ? "Разреши вставку — iPad спросит «Вставить»" : "Не получилось прочитать буфер: " + (e.message || e)); }
 }
 
 // ---------- геолокация с маскировкой ----------
@@ -1114,7 +1150,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.15.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.16.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1143,7 +1179,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.15.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.16.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1152,7 +1188,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.15.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.16.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1286,7 +1322,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.15.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.16.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2022,7 +2058,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.15.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.16.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2297,9 +2333,11 @@ function bindUI() {
   $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); sendText(); } });
   $("#attach").onclick = (e) => popMenu(e.clientX, e.clientY, [
     ["🖼 Фото, видео или файл" + (S.stripMeta ? " (без метаданных)" : ""), () => $("#filepick").click()],
+    ["📋 Вставить скопированное фото / скриншот", pasteFromClipboard],
     ["📍 Геолокация с маскировкой", locationDialog],
   ]);
   $("#filepick").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length && current) sendFiles(f); };
+  $("#input").addEventListener("paste", (e) => { const f = clipFiles(e.clipboardData); if (!f.length || !current) return; e.preventDefault(); pasteDialog(f); });
   $("#mic").onclick = toggleRecord;
   $("#roundbtn").onclick = () => roundRecorder();
   $("#replyx").onclick = () => { replyTo = null; $("#replybar").classList.add("hidden"); };
@@ -2436,7 +2474,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.15.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.16.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2483,11 +2521,6 @@ function pcExtras() {
     const f = [...(e.dataTransfer?.files || [])]; if (!f.length || !current) return;
     e.preventDefault(); sendFiles(f);
   });
-  // вставить картинку из буфера (Ctrl+V) в поле сообщения
-  $("#input")?.addEventListener("paste", (e) => {
-    const f = [...(e.clipboardData?.files || [])]; if (!f.length || !current) return;
-    e.preventDefault(); sendFiles(f);
-  });
 }
 function pcSettingsBlock() {
   const w = document.createElement("div"); w.className = "field";
@@ -2506,7 +2539,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.15.1");
+  VLmod = VLmod || await import("./voicelab.js?v=5.16.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2518,7 +2551,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.15.1");
+  RXmod = RXmod || await import("./relax.js?v=5.16.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
