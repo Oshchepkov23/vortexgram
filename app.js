@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.21.0";
-import * as P from "./privacy.js?v=5.21.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.21.0";
+import * as V from "./voice.js?v=5.22.0";
+import * as P from "./privacy.js?v=5.22.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.22.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.21.0";
+const TG_URL = "./vendor/telegram.js?v=5.22.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.21.0";
+const APP_VERSION = "5.22.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -584,6 +584,7 @@ async function boot() {
   }
   me = await client.getMe();
   isBot = !!me.bot;
+  setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -685,10 +686,11 @@ async function openChat(c) {
   renderChats();
   $("#msgs").innerHTML = "";
   let list = [];
-  if (!isBot) { try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = "ошибка: " + e.message; return; } }
+  if (!isBot) { try { list = await client.getMessages(c.entity, { limit: 60 }); } catch (e) { $("#csub").textContent = isNetErr(e) ? "🟡 нет связи" : "ошибка: " + e.message; renderPending(c); return; } }
   if (current !== c) return;
   for (const m of list) await remember(m, c.key);
   await renderMessages(c, list);
+  renderPending(c);
   $("#csub").textContent = isBot ? "🤖 ты пишешь от имени бота" : c.isUser ? (S.ghost ? "👻 ты невидимка" : "") : "";
   if (!S.noRead && !S.ghost) markRead(c);
 }
@@ -845,10 +847,80 @@ async function sendText() {
   if (S.geoWarn && P.textLeaks(t) && !(await modal("📍 Осторожно", "В сообщении есть координаты или ссылка на карту — по ним видно место. Точно отправить?", [["Отмена", false], ["Отправить", true]]))) return;
   inp.value = ""; autosize();
   try {
+    if (!navigator.onLine) throw new Error("offline");
     await client.sendMessage(current.entity, { message: t, replyTo: replyTo || undefined, silent: S.silent, linkPreview: !S.noPreview });
     replyTo = null; $("#replybar").classList.add("hidden"); openChat(current);
-  } catch (e) { toast("Не отправилось: " + e.message); inp.value = t; }
+  } catch (e) {
+    if (!isNetErr(e)) { toast("Не отправилось: " + e.message); inp.value = t; return; }
+    // нет связи — сообщение не теряется: в очередь, уйдёт само, как только появится интернет
+    await outboxAdd({ key: current.key, title: current.title, text: t, replyTo: replyTo || 0, silent: !!S.silent, t: Date.now() });
+    replyTo = null; $("#replybar").classList.add("hidden");
+    renderPending(current); toast("🟡 Нет связи — сообщение в очереди, уйдёт само", 3500);
+  }
 }
+// ---------- 🟡 очередь сообщений без интернета ----------
+// Текст хранится в IndexedDB (зашифрован ключом сейфа, если стоит пароль VortexGram) и отправляется
+// по порядку, как только появляется связь: событие «online», возврат в приложение, проверка раз в 15 с.
+const isNetErr = (e) => { const s = String(e?.message || e || ""); return !navigator.onLine || (!e?.errorMessage && /offline|network|timeout|timed out|disconnect|not connected|connection|socket|websocket|failed to fetch/i.test(s)); };
+let OUTQ = [], outLoaded = false, outBusy = false;
+function outDb() { return new Promise((ok, no) => { const q = indexedDB.open("vg-outbox", 1); q.onupgradeneeded = () => q.result.createObjectStore("q", { keyPath: "id" }); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); }
+async function outTx(mode, fn) { const d = await outDb(); return new Promise((ok, no) => { const t = d.transaction("q", mode), r = fn(t.objectStore("q")); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); }); }
+async function outLoad() {
+  if (outLoaded) return OUTQ; outLoaded = true;
+  const rows = (await outTx("readonly", (s) => s.getAll()).catch(() => [])) || [];
+  OUTQ = [];
+  for (const r of rows) { try { OUTQ.push(r.enc ? { ...JSON.parse(td.decode(await aesDec(VK, r.enc))), id: r.id } : r); } catch { /* сейф закрыт или чужой ключ */ } }
+  OUTQ.sort((x, y) => x.t - y.t); netBar(); return OUTQ;
+}
+async function outboxAdd(item) {
+  await outLoad();
+  item.id = "o" + Date.now() + Math.random().toString(36).slice(2, 6);
+  const rec = VK ? { id: item.id, enc: await aesEnc(VK, te.encode(JSON.stringify(item))) } : item;
+  await outTx("readwrite", (s) => s.put(rec)).catch(() => {});
+  OUTQ.push(item); netBar(); setTimeout(outFlush, 1500);
+}
+async function outDel(id) { OUTQ = OUTQ.filter((x) => x.id !== id); await outTx("readwrite", (s) => s.delete(id)).catch(() => {}); netBar(); }
+function renderPending(c) {
+  const box = $("#msgs"); if (!box || current !== c) return;
+  box.querySelectorAll(".row.pending").forEach((r) => r.remove());
+  for (const it of OUTQ.filter((x) => x.key === c.key)) {
+    const r = document.createElement("div"); r.className = "row out pending";
+    r.innerHTML = `<div class="bub">${esc(it.text).replace(/\n/g, "<br>")}<div class="meta">🕓 в очереди · <button class="flat" data-del="${it.id}" style="font-size:1em;padding:0 .3em">✕</button></div></div>`;
+    r.querySelector("[data-del]").onclick = async () => { if (await modal("Очередь", "Удалить это сообщение из очереди? Оно не будет отправлено.", [["Нет", false], ["Удалить", true]])) { await outDel(it.id); renderPending(c); } };
+    box.append(r);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+async function outFlush() {
+  await outLoad();
+  if (outBusy || !OUTQ.length || !client || !navigator.onLine) return netBar();
+  outBusy = true; let sent = 0;
+  try {
+    for (const it of [...OUTQ]) {
+      const c = chats.get(it.key);
+      try {
+        const peer = c?.entity || (await client.getInputEntity(/^-?\d+$/.test(it.key) ? Number(it.key) : it.key));
+        await client.sendMessage(peer, { message: it.text, replyTo: it.replyTo || undefined, silent: it.silent, linkPreview: !S.noPreview });
+        await outDel(it.id); sent++;
+      } catch (e) {
+        if (isNetErr(e)) break; // связь снова пропала — попробую позже, порядок сохранится
+        await outDel(it.id); toast(`Не отправилось в «${it.title}»: ${e.message}`, 6000);
+      }
+    }
+  } finally { outBusy = false; netBar(); }
+  if (sent) { toast(`🟢 Связь есть — отправлено из очереди: ${sent}`, 3000); if (current) openChat(current); }
+}
+function netBar() {
+  let b = document.getElementById("netbar");
+  if (!b) { b = document.createElement("div"); b.id = "netbar"; document.body.append(b); b.onclick = () => outFlush(); }
+  const n = OUTQ.length, off = !navigator.onLine;
+  b.className = off || n ? "" : "hidden";
+  b.textContent = off ? `🟡 Нет интернета${n ? ` — в очереди: ${n}, уйдут сами` : ""}` : n ? `🕓 Отправляю из очереди: ${n}… (нажми, чтобы повторить)` : "";
+}
+window.addEventListener("online", () => { netBar(); setTimeout(outFlush, 1200); });
+window.addEventListener("offline", netBar);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(outFlush, 1500); });
+setInterval(() => { if (OUTQ.length) outFlush(); }, 15000);
 async function command(t) {
   const [cmd, ...rest] = t.split(" "); const arg = rest.join(" ");
   if (cmd === "/help") { info("Команды", "/sum — ИИ-пересказ чата\n/tr текст — перевести\n/say текст — прочитать вслух\n/ghost — режим призрака вкл/выкл\n/lock — заблокировать\n/burn 30 текст — сообщение удалится через 30 сек"); return true; }
@@ -1374,7 +1446,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.21.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.22.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1403,7 +1475,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.21.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.22.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1412,7 +1484,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.21.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.22.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1546,7 +1618,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.21.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.22.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2416,7 +2488,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.21.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.22.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2833,7 +2905,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.21.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.22.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2898,7 +2970,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.21.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.22.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2910,7 +2982,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.21.0");
+  RXmod = RXmod || await import("./relax.js?v=5.22.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

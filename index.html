@@ -327,6 +327,8 @@ input[type=range] { padding: 0; }
 .vplay .vspd { font-size: 1em; padding: .05em .45em; border-radius: 8px; background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
 .vplay .vheard { margin-left: auto; }
 .vplay.unread .vheard { opacity: .75; }
+#netbar { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); z-index: 45; background: #eab308; color: #1a1300; font-weight: 600; font-size: .85em; padding: .35em .9em; border-radius: 999px; box-shadow: 0 4px 16px #0006; cursor: pointer; max-width: 92vw; text-align: center; }
+.row.pending .bub { opacity: .75; border: 1px dashed color-mix(in srgb, var(--fg) 40%, transparent); }
 </style>
 </head>
 <body>
@@ -380,6 +382,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.21.0"></script>
+<script type="module" src="app.js?v=5.22.0"></script>
 </body>
 </html>
