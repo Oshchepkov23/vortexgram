@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.20.1";
-import * as P from "./privacy.js?v=5.20.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.20.1";
+import * as V from "./voice.js?v=5.21.0";
+import * as P from "./privacy.js?v=5.21.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.21.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.20.1";
+const TG_URL = "./vendor/telegram.js?v=5.21.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.20.1";
+const APP_VERSION = "5.21.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -70,17 +70,27 @@ const info = (title, text) => modal(title, text);
 const RU2EN = Object.fromEntries([..."йцукенгшщзхъфывапролджэячсмитьбю.ё"].map((ch, i) => [ch, "qwertyuiop[]asdfghjkl;'zxcvbnm,./`"[i]]));
 const toEnLayout = (s) => [...s].map((ch) => { const l = ch.toLowerCase(), e = RU2EN[l]; return e ? (ch === l ? e : e.toUpperCase()) : ch; }).join("");
 let pwRecovered = false;
+let pwLastTried = "", pwInfo = null;
+const INVIS = /[\u200B-\u200D\u2060\uFEFF\u00A0\r\n\t]/g;
+const pwFixed = (v) => toEnLayout(v.replace(INVIS, "").trim());
+async function pwStatus(cl) { // почта восстановления: есть / не подтверждена / нет (account.getPassword)
+  if (!cl) return null;
+  try { const p = await cl.invoke(new TG.Api.account.GetPassword()); return (pwInfo = { has: !!p.hasRecovery, unconfirmed: p.emailUnconfirmedPattern || "" }); } catch { return pwInfo; }
+}
 async function cloudPassword(hint, cl = null) {
+  const st = await pwStatus(cl);
   const d = document.createElement("div");
   d.innerHTML = `<form onsubmit="return false" autocomplete="on">
     <input type="text" name="username" autocomplete="username" value="Telegram" style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none" tabindex="-1" aria-hidden="true">
     <div class="hint" style="margin-bottom:.5em">У тебя в Telegram включена двухэтапная проверка — нужен её пароль (не код из SMS).${hint ? `<br>💡 Подсказка: <b>${esc(hint)}</b>` : ""}</div>
     <div style="display:flex;gap:.4em"><input id="cpw" type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1" placeholder="Облачный пароль">
     <button type="button" id="cpeye" class="flat" aria-label="Показать пароль">👁</button></div>
+    ${pwLastTried && pwFixed(pwLastTried) !== pwLastTried ? `<div id="cpretry" class="hint" style="background:#eab30822;border:1px solid #eab30866;border-radius:10px;padding:.5em;margin:.4em 0">Прошлый пароль не подошёл — в нём были русские буквы или пробелы/невидимые символы.<br><button type="button" id="cpfix" style="margin-top:.3em">✅ Попробовать исправленный вариант</button></div>` : ""}
+    ${st ? `<div class="hint" style="margin:.3em 0">📧 Почта восстановления: ${st.has ? "<b>есть</b> — если забыл пароль, код придёт на неё" : st.unconfirmed ? `указана, но <b>не подтверждена</b> (${esc(st.unconfirmed)}) — найди там письмо от Telegram` : "<b>не привязана</b> — «Забыл пароль» покажет, что делать"}</div>` : ""}
     <div id="cppic" class="hidden" style="margin:.4em 0"></div>
     <div id="cpchars" class="hidden" style="display:flex;flex-wrap:wrap;gap:.3em;margin:.4em 0"></div>
     <div id="cpwarn" class="hint" style="color:var(--red);min-height:1.2em;margin-top:.3em"></div>
-    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin-top:.3em"><button type="button" id="cppaste">📋 Вставить</button><button type="button" id="cppaper">📄 Пароль на листочке</button><button type="button" id="cpcmp">🔍 Сверить по буквам</button><button type="button" id="cpen" class="hidden">🔤 В английскую раскладку</button><button type="button" id="cptrim" class="hidden">✂️ Убрать пробелы</button>${cl ? '<button type="button" id="cpforgot">❓ Забыл пароль</button>' : ""}</div>
+    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin-top:.3em"><button type="button" id="cppaste">📋 Вставить</button><button type="button" id="cppaper">📄 Пароль на листочке</button><button type="button" id="cpcmp">🔍 Сверить по буквам</button><button type="button" id="cpen" class="hidden">🔤 В английскую раскладку</button><button type="button" id="cptrim" class="hidden">✂️ Убрать пробелы и невидимые символы</button>${cl ? '<button type="button" id="cpforgot">❓ Забыл пароль</button>' : ""}</div>
     <div class="hint" style="margin-top:.5em">🔑 На iPad/iPhone можно подставить пароль из «Паролей»: нажми в поле → «Пароли» над клавиатурой. Регистр букв важен.</div></form>`;
   const inp = d.querySelector("#cpw"), warn = d.querySelector("#cpwarn"), en = d.querySelector("#cpen"), tr = d.querySelector("#cptrim");
   let caps = false;
@@ -88,26 +98,30 @@ async function cloudPassword(hint, cl = null) {
     const v = inp.value, w = [];
     if (/[а-яё]/i.test(v)) w.push("в пароле русские буквы — может, включена русская раскладка?");
     if (v !== v.trim()) w.push("в начале или конце пробел");
+    if (/[\u200B-\u200D\u2060\uFEFF\u00A0\r\n\t]/.test(v)) w.push("есть невидимые символы (обычно после вставки)");
     if (caps) w.push("включён Caps Lock");
     warn.textContent = w.length ? "⚠️ " + w.join(" · ") : "";
-    en.classList.toggle("hidden", !/[а-яё]/i.test(v)); tr.classList.toggle("hidden", v === v.trim());
+    en.classList.toggle("hidden", !/[а-яё]/i.test(v)); tr.classList.toggle("hidden", v === v.trim() && !/[\u200B-\u200D\u2060\uFEFF\u00A0\r\n\t]/.test(v));
   };
   inp.addEventListener("input", () => { check(); if (!chars.classList.contains("hidden")) showChars(); });
   // 📄 пароль записан на бумаге: фото листочка прямо над полем (только в памяти, никуда не сохраняется) + сверка по буквам
-  const pic = d.querySelector("#cppic"), chars = d.querySelector("#cpchars");
+  const pic = d.querySelector("#cppic"), chars = d.querySelector("#cpchars"); let picUrl = "";
   d.querySelector("#cppaper").onclick = () => {
     const f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.capture = "environment";
     f.onchange = () => {
       const file = f.files?.[0]; if (!file) return;
-      const url = URL.createObjectURL(file); let zoom = false, contrast = true;
+      if (picUrl) URL.revokeObjectURL(picUrl);
+      const url = (picUrl = URL.createObjectURL(file)); let contrast = true;
       pic.classList.remove("hidden");
       pic.innerHTML = `<div style="overflow:auto;max-height:38vh;border-radius:12px;background:#000"><img src="${url}" style="width:100%;display:block;filter:grayscale(1) contrast(1.8) brightness(1.1)"></div>
         <div class="hint">Коснись фото — увеличить. 🌓 — обычный/контрастный вид. Фото не сохраняется.<br>💡 На iPhone/iPad можно и так: открыть фото листочка в «Фото» → значок текста → выделить пароль → «Скопировать» → здесь «📋 Вставить».</div>
         <button type="button" id="cpcon">🌓 Контраст</button> <button type="button" id="cpdel">🗑 Убрать фото</button>`;
       const img = pic.querySelector("img");
-      img.onclick = () => { zoom = !zoom; img.style.width = zoom ? "250%" : "100%"; };
+      const zr = document.createElement("input"); zr.type = "range"; zr.min = 100; zr.max = 400; zr.value = 100; zr.style.width = "100%"; zr.setAttribute("aria-label", "Увеличение");
+      zr.oninput = () => { img.style.width = zr.value + "%"; }; pic.querySelector("div").after(zr);
+      img.onclick = () => { zr.value = +zr.value > 100 ? 100 : 250; zr.oninput(); };
       pic.querySelector("#cpcon").onclick = () => { contrast = !contrast; img.style.filter = contrast ? "grayscale(1) contrast(1.8) brightness(1.1)" : "none"; };
-      pic.querySelector("#cpdel").onclick = () => { URL.revokeObjectURL(url); pic.innerHTML = ""; pic.classList.add("hidden"); };
+      pic.querySelector("#cpdel").onclick = () => { URL.revokeObjectURL(url); picUrl = ""; pic.innerHTML = ""; pic.classList.add("hidden"); };
       inp.focus();
     };
     f.click();
@@ -128,10 +142,12 @@ async function cloudPassword(hint, cl = null) {
   d.querySelector("#cpeye").onclick = () => { inp.type = inp.type === "password" ? "text" : "password"; };
   d.querySelector("#cppaste").onclick = async () => { try { inp.value = (await navigator.clipboard.readText()).replace(/[\r\n]+$/, ""); check(); } catch { toast("Нажми в поле и выбери «Вставить»"); } };
   en.onclick = () => { inp.value = toEnLayout(inp.value); check(); };
-  tr.onclick = () => { inp.value = inp.value.trim(); check(); };
+  tr.onclick = () => { inp.value = inp.value.replace(INVIS, "").trim(); check(); };
+  d.querySelector("#cpfix")?.addEventListener("click", () => { inp.value = pwFixed(pwLastTried); check(); document.querySelector(".modal:last-child .btns .main")?.click(); });
   let forgot = false;
   d.querySelector("#cpforgot")?.addEventListener("click", () => { forgot = true; document.querySelector(".modal:last-child .btns .main")?.click(); });
   const ok = await modal("🔐 Облачный пароль", d, [["Отмена", null], ["Войти", true]], { sticky: true });
+  if (picUrl) { URL.revokeObjectURL(picUrl); picUrl = ""; } d.querySelector("#cppic").innerHTML = ""; // фото листочка — только в памяти и только пока открыто окно
   if (forgot && cl) { if (await recoverCloudPassword(cl)) throw new Error("VG_RECOVERED"); return cloudPassword(hint, cl); }
   if (!ok || !inp.value) {
     // не выкидываю сразу: чаще всего «Отмена» нажата, потому что пароль не помнят
@@ -140,6 +156,7 @@ async function cloudPassword(hint, cl = null) {
     if (r !== "cancel") return cloudPassword(hint, cl);
     throw new Error("AUTH_USER_CANCEL");
   }
+  pwLastTried = inp.value;
   return inp.value;
 }
 function pwErrText(s) {
@@ -147,7 +164,10 @@ function pwErrText(s) {
   if (/FLOOD/.test(s)) { const n = (s.match(/(\d+)/) || [])[1]; return "Слишком много попыток. Telegram просит подождать" + (n ? ` ${Math.ceil(n / 60)} мин.` : "."); }
   return s;
 }
+const NO_EMAIL_HELP = "К этому аккаунту не привязана почта восстановления — код прислать некуда.\n\nЧто можно сделать:\n• вспомнить пароль: Настройки iPad → «Пароли» → поиск «Telegram»; или листочек → «📄 Пароль на листочке»;\n• Telegram открыт на другом устройстве → там: Настройки → Конфиденциальность → Облачный пароль → «Забыли пароль?» → сброс. Через 7 дней пароль снимется, чаты останутся;\n• других устройств нет — остаётся только полный сброс аккаунта в официальном Telegram («Сбросить аккаунт»): чаты и контакты пропадут. Это крайний случай.";
 async function recoverCloudPassword(cl) {
+  const st = await pwStatus(cl);
+  if (st && !st.has) { await info("Восстановление", st.unconfirmed ? `Почта ${st.unconfirmed} указана, но НЕ подтверждена — поэтому код на неё не придёт.\nНайди в ней письмо от Telegram и подтверди почту на том устройстве, где Telegram уже открыт.\n\n` + NO_EMAIL_HELP : NO_EMAIL_HELP); return false; }
   try {
     const r = await cl.invoke(new TG.Api.auth.RequestPasswordRecovery());
     const code = ((await ask("📧 Восстановление пароля", `Telegram отправил код на почту восстановления: ${r.emailPattern}\nВведи код из письма. После этого облачный пароль будет СНЯТ — потом поставь новый в Telegram.`)) || "").replace(/\s/g, "");
@@ -158,7 +178,7 @@ async function recoverCloudPassword(cl) {
     const msg = String(e.message || e);
     await info("Восстановление", /PASSWORD_RECOVERY_NA|EMAIL_UNCONFIRMED|PASSWORD_EMPTY/.test(msg)
       ? "К этому аккаунту не привязана почта восстановления.\n\nЧто можно сделать:\n• вспомнить пароль (посмотри «Пароли» в Настройках iPad, поищи «Telegram»);\n• в приложении Telegram на устройстве, где ты уже вошёл: Настройки → Конфиденциальность → Облачный пароль — там его можно сменить;\n• в официальном Telegram на экране пароля нажать «Забыли пароль?» → сброс аккаунта через 7 дней (крайний случай)."
-      : /CODE_INVALID/.test(msg) ? "Код не подходит — проверь письмо и попробуй ещё раз." : "Не получилось: " + msg);
+      : /CODE_INVALID/.test(msg) ? "Код не подходит — проверь письмо и попробуй ещё раз." : /RECOVERY_EXPIRED|CODE_EXPIRED/.test(msg) ? "Код устарел — нажми «❓ Забыл пароль» ещё раз, придёт новый." : "Не получилось: " + msg);
     return false;
   }
 }
@@ -446,6 +466,19 @@ async function drawQR(el, text) {
   c.style.width = c.style.height = "100%"; el.replaceChildren(c);
 }
 
+// вернулся из Telegram (подтвердил вход) — iPad мог «усыпить» соединение и не получить сигнал.
+// Сразу спрашиваю Telegram сам; если вход уже подтверждён — сохраняю сессию и перезапускаюсь.
+let qrQuickOn = false;
+function qrQuickCheck() {
+  if (qrQuickOn) return; qrQuickOn = true;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden || !client || S.session) return;
+    try {
+      const r = await client.invoke(new TG.Api.auth.ExportLoginToken({ apiId: Number(S.apiId), apiHash: S.apiHash, exceptIds: [] }));
+      if (r.className === "auth.LoginTokenSuccess" && (await client.checkAuthorization())) { S.session = client.session.save(); save(); location.reload(); }
+    } catch { /* нужен облачный пароль или другой дата-центр — это обработает основной вход */ }
+  });
+}
 async function loginScreen() {
   const L = $("#login"); L.classList.remove("hidden");
   if (!S.apiId || !S.apiHash) {
@@ -512,6 +545,7 @@ async function loginScreen() {
         const link = "tg://login?token=" + b64url(code.token); await drawQR($("#qr"), link);
         // Telegram на этом же устройстве: камера не нужна — открываю ссылку входа прямо в Telegram
         const sb = $("#bysame"); if (sb) { sb.classList.remove("hidden"); sb.onclick = () => { location.href = link; }; }
+        qrQuickCheck();
       },
       password: (hint) => cloudPassword(hint, client),
       onError: async (e) => { const s = String(e.message || e); if (/VG_RECOVERED|AUTH_USER_CANCEL/.test(s)) return true; await info("Ошибка входа", pwErrText(s)); return !/PASSWORD_HASH_INVALID/.test(s); },
@@ -530,6 +564,7 @@ async function loginScreen() {
 // ---------- запуск ----------
 async function boot() {
   applyLook();
+  try { navigator.storage?.persist?.(); } catch { /* */ } // просим iPad не чистить данные VortexGram
   if ("serviceWorker" in navigator) navigator.serviceWorker.register(ROOT + "sw.js", { scope: ROOT }).catch(() => {});
   if (vaultMeta() || S.pinHash) await lockScreen();
   try {
@@ -549,6 +584,7 @@ async function boot() {
   }
   me = await client.getMe();
   isBot = !!me.bot;
+  if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
     const acc = S.accounts.find((a) => a.id === id) || (S.accounts.push({ id, db: first ? "vortexgram" : "vortexgram-" + id }), S.accounts[S.accounts.length - 1]);
@@ -1338,7 +1374,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.20.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.21.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1367,7 +1403,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.20.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.21.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1376,7 +1412,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.20.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.21.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1510,7 +1546,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.20.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.21.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2285,7 +2321,7 @@ async function keyFromPass(pass, salt) {
 }
 async function backupKeyDialog() {
   if (isBot || !S.session) return info("🔑 Резервный ключ", "Сначала войди в свой аккаунт.");
-  if (!(await modal("🔑 Резервный ключ входа", "Это зашифрованная копия твоего входа. Если VortexGram когда-нибудь «вылетит» из аккаунта, удалится или ты поставишь его на новый iPad — войдёшь этим ключом за 10 секунд: без кода из Telegram и без облачного пароля.\n\n⚠️ Ключ + кодовое слово = доступ к твоему Telegram. Храни ключ (файл) и кодовое слово ОТДЕЛЬНО, никому не давай.\n\nКлюч перестанет работать, если завершить сеанс «VortexGram Web» в Telegram → Устройства.", [["Отмена", false], ["Создать", true]]))) return;
+  if (!(await modal("🔑 Резервный ключ входа", "Это зашифрованная копия твоего входа. Если VortexGram когда-нибудь «вылетит» из аккаунта, удалится или ты поставишь его на новый iPad — войдёшь этим ключом за 10 секунд: без кода из Telegram и без облачного пароля.\n\n⚠️ Ключ + кодовое слово = доступ к твоему Telegram. Храни ключ (файл) и кодовое слово ОТДЕЛЬНО, никому не давай.\n\n⚠️ Открывай ключ, только когда на старом устройстве VortexGram уже не работает (потерян, удалён, вылетел из аккаунта). Если один и тот же вход работает на двух устройствах сразу, Telegram может выкинуть оба.\n\nКлюч перестанет работать, если завершить сеанс «VortexGram Web» в Telegram → Устройства.", [["Отмена", false], ["Создать", true]]))) return;
   const p1 = await ask("Кодовое слово", "Придумай кодовое слово для ключа (минимум 8 символов). Его можно записать на листочек — но храни отдельно от ключа.", { password: true });
   if (!p1) return; if (p1.length < 8) return info("Кодовое слово", "Нужно минимум 8 символов.");
   const p2 = await ask("Ещё раз", "Повтори кодовое слово:", { password: true });
@@ -2310,6 +2346,7 @@ async function backupKeyDialog() {
 async function loginWithBackupKey() {
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint">Выбери файл ключа (VortexGram-vhod.vgkey) или вставь текст ключа (начинается с VGKEY1.)</div>
+    <div class="hint" style="color:var(--red);margin:.3em 0">⚠️ Только если на старом устройстве VortexGram больше не работает — иначе Telegram может выкинуть оба.</div>
     <button id="bkpick" style="margin:.4em 0">📂 Выбрать файл</button>
     <textarea id="bktext" rows="3" placeholder="VGKEY1.…" style="width:100%"></textarea>
     <input id="bkpass" type="password" placeholder="Кодовое слово" autocomplete="current-password" style="margin-top:.4em">`;
@@ -2324,7 +2361,7 @@ async function loginWithBackupKey() {
   S.apiId = k.apiId; S.apiHash = k.apiHash; S.session = k.session;
   try { await loadTG(); const c = makeClient(); await c.connect(); if (!(await c.checkAuthorization())) throw new Error("сеанс завершён"); await c.disconnect().catch(() => {}); }
   catch { S.session = ""; save(); return info("🔑 Ключ устарел", "Этот вход завершили в Telegram (Настройки → Устройства), поэтому ключ больше не работает. Войди обычным способом и создай новый ключ."); }
-  save(); toast("✅ Вход по ключу" + (k.name ? ": " + k.name : ""), 3000); setTimeout(() => location.reload(), 600);
+  S.keyFresh = 1; save(); toast("✅ Вход по ключу" + (k.name ? ": " + k.name : ""), 3000); setTimeout(() => location.reload(), 600);
 }
 async function inviteDialog() {
   const link = ROOT + (BUILTIN_API.id ? "" : `#api=${S.apiId}.${S.apiHash}`);
@@ -2379,7 +2416,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.20.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.21.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2796,7 +2833,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.20.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.21.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2861,7 +2898,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.20.1");
+  VLmod = VLmod || await import("./voicelab.js?v=5.21.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2873,7 +2910,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.20.1");
+  RXmod = RXmod || await import("./relax.js?v=5.21.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
