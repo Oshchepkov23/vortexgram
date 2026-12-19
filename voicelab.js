@@ -1,6 +1,6 @@
 // VortexGram — «🎙 Голосовой профиль»: запись разных голосов, глубокий анализ, отчёт, текст для ИИ, JSON.
 // Все вычисления на устройстве (voicedsp.js). Звук не сохраняется — только цифры (зашифрованы, если есть пароль VortexGram).
-import { analyzeVoice, note, TARGETS, recommend, aiPrompt, resample, yinTrack } from "./voicedsp.js?v=5.15.0";
+import { analyzeVoice, note, TARGETS, recommend, aiPrompt, resample, yinTrack } from "./voicedsp.js?v=5.15.1";
 
 const KINDS = [["normal", "🗣 Обычный"], ["chest", "🫁 Грудной"], ["head", "🙂 Головной"], ["falsetto", "🎶 Фальцет"], ["whisper", "🤫 Шёпот"], ["velvet", "🧸 Бархатный"], ["low", "⬇️ Низкий"], ["high", "⬆️ Высокий"], ["loud", "📢 Громкий / сцена"], ["fry", "🪵 Штробас (фрай)"], ["custom", "✏️ Свой…"]];
 const PHASES = [
@@ -19,8 +19,9 @@ async function allTakes() { const rows = await tx("readonly", (s) => s.getAll())
 async function delTake(id) { await tx("readwrite", (s) => s.delete(id)); }
 
 const CSS = `
-#vlab{position:fixed;inset:0;z-index:72;overflow-y:auto;background:radial-gradient(1200px 600px at 70% -10%,#3b1d6e55,transparent),var(--bg);color:var(--fg);padding:1em max(1em,env(safe-area-inset-left)) 3em}
+#vlab{position:fixed;inset:0;z-index:38;overflow-y:auto;background:radial-gradient(1200px 600px at 70% -10%,#3b1d6e55,transparent),var(--bg);color:var(--fg);padding:1em max(1em,env(safe-area-inset-left)) 3em}
 #vlab .vw{max-width:52em;margin:0 auto}
+body:has(#lock:not(.hidden)) #vlab{display:none}
 #vlab .vtop{display:flex;justify-content:space-between;align-items:center;font-size:1.3em;margin-bottom:.6em}
 #vlab .vtop button{background:#ffffff14;border-radius:50%;width:2.2em;height:2.2em;font-size:.9em}
 #vlab .vcard{background:var(--side);border:1px solid var(--border);border-radius:16px;padding:.9em 1em;margin:.6em 0}
