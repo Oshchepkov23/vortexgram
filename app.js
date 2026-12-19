@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.20.0";
-import * as P from "./privacy.js?v=5.20.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.20.0";
+import * as V from "./voice.js?v=5.20.1";
+import * as P from "./privacy.js?v=5.20.1";
+import { THEMES, applyTheme } from "./themes.js?v=5.20.1";
 
-const TG_URL = "./vendor/telegram.js?v=5.20.0";
+const TG_URL = "./vendor/telegram.js?v=5.20.1";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.20.0";
+const APP_VERSION = "5.20.1";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -49,7 +49,7 @@ function applyLook() {
 let toastT;
 function toast(t, ms = 2600) { const el = $("#toast"); el.textContent = t; el.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), ms); }
 
-function modal(title, body, buttons = [["OK", true]]) {
+function modal(title, body, buttons = [["OK", true]], { sticky = false } = {}) {
   return new Promise((done) => {
     const m = document.createElement("div"); m.className = "modal";
     const box = document.createElement("div"); box.className = "box";
@@ -58,7 +58,7 @@ function modal(title, body, buttons = [["OK", true]]) {
     const bt = document.createElement("div"); bt.className = "btns";
     buttons.forEach(([label, val, main]) => { const b = document.createElement("button"); b.textContent = label; if (main || val === true) b.className = "main"; b.onclick = () => { m.remove(); done(val); }; bt.append(b); });
     box.append(bt); m.append(box);
-    m.onclick = (e) => { if (e.target === m) { m.remove(); done(null); } };
+    m.onclick = (e) => { if (e.target === m && !sticky) { m.remove(); done(null); } }; // sticky: случайное касание мимо окна не закрывает его
     document.body.append(m);
     const inp = box.querySelector("input,textarea"); if (inp) setTimeout(() => inp.focus(), 50);
   });
@@ -131,9 +131,15 @@ async function cloudPassword(hint, cl = null) {
   tr.onclick = () => { inp.value = inp.value.trim(); check(); };
   let forgot = false;
   d.querySelector("#cpforgot")?.addEventListener("click", () => { forgot = true; document.querySelector(".modal:last-child .btns .main")?.click(); });
-  const ok = await modal("🔐 Облачный пароль", d, [["Отмена", null], ["Войти", true]]);
+  const ok = await modal("🔐 Облачный пароль", d, [["Отмена", null], ["Войти", true]], { sticky: true });
   if (forgot && cl) { if (await recoverCloudPassword(cl)) throw new Error("VG_RECOVERED"); return cloudPassword(hint, cl); }
-  if (!ok) throw new Error("AUTH_USER_CANCEL");
+  if (!ok || !inp.value) {
+    // не выкидываю сразу: чаще всего «Отмена» нажата, потому что пароль не помнят
+    const r = await modal("Отменить вход?", "Без облачного пароля Telegram не пустит. Если не помнишь его — восстанови через почту.", [["← Назад к паролю", "back"], ["❓ Забыл пароль", "forgot"], ["Отменить вход", "cancel"]], { sticky: true });
+    if (r === "forgot" && cl) { if (await recoverCloudPassword(cl)) throw new Error("VG_RECOVERED"); return cloudPassword(hint, cl); }
+    if (r !== "cancel") return cloudPassword(hint, cl);
+    throw new Error("AUTH_USER_CANCEL");
+  }
   return inp.value;
 }
 function pwErrText(s) {
@@ -534,6 +540,11 @@ async function boot() {
     }
   } catch (e) {
     console.error(e);
+    if (/AUTH_USER_CANCEL/.test(String(e.message || e))) {
+      await modal("Вход не завершён", "Telegram просит облачный пароль (двухэтапная проверка).\n\nНе помнишь — в окне пароля нажми «❓ Забыл пароль»: код придёт на почту.\nПароль записан — «📄 Пароль на листочке» и «🔍 Сверить по буквам».", [["🔄 Войти снова", true]], { sticky: true });
+      return location.reload();
+    }
+    if (!S.session) { await modal("Не получилось войти", String(e.message || e) + "\n\nПроверь интернет и попробуй ещё раз.", [["🔄 Попробовать снова", true]], { sticky: true }); return location.reload(); }
     return info("Не получилось подключиться", String(e.message || e) + "\n\nПроверь интернет и обнови страницу.");
   }
   me = await client.getMe();
@@ -1327,7 +1338,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.20.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.20.1");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1356,7 +1367,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.20.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.20.1");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1365,7 +1376,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.20.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.20.1"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1499,7 +1510,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.20.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.20.1");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2368,7 +2379,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.20.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.20.1"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2785,7 +2796,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.20.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.20.1" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2850,7 +2861,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.20.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.20.1");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2862,7 +2873,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.20.0");
+  RXmod = RXmod || await import("./relax.js?v=5.20.1");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
