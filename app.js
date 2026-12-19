@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.17.0";
-import * as P from "./privacy.js?v=5.17.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.17.0";
+import * as V from "./voice.js?v=5.17.1";
+import * as P from "./privacy.js?v=5.17.1";
+import { THEMES, applyTheme } from "./themes.js?v=5.17.1";
 
-const TG_URL = "./vendor/telegram.js?v=5.17.0";
+const TG_URL = "./vendor/telegram.js?v=5.17.1";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.17.0";
+const APP_VERSION = "5.17.1";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -1150,7 +1150,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.17.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.17.1");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1179,7 +1179,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.17.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.17.1");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1188,7 +1188,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.17.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.17.1"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1322,7 +1322,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.17.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.17.1");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1655,7 +1655,13 @@ function unlockAudio() {
   try {
     const a = toneAC(), b = a.createBuffer(1, 1, 22050), src = a.createBufferSource();
     src.buffer = b; src.connect(a.destination); src.start(0);
-    ringEl(); RING_EL.muted = true; RING_EL.play().then(() => { RING_EL.pause(); RING_EL.muted = false; }).catch(() => {});
+    // <audio> для мелодии звонка тоже «разблокирую», но НЕ самой мелодией (на iPad muted не всегда глушит —
+    // при касании была слышна мелодия), а беззвучным кусочком; потом возвращаю мелодию на место
+    const el = ringEl();
+    if (!ringElReady && el.paused) {
+      ringElReady = true; el.loop = false; el.src = silentUrl();
+      el.play().then(() => { el.pause(); }).catch(() => { ringElReady = false; }).finally(() => { el.loop = true; el.src = RING_URL; el.load(); });
+    }
     audioUnlocked = a.state === "running";
   } catch { /* */ }
 }
@@ -1664,7 +1670,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && to
 // звук играет даже при беззвучном режиме и поверх других звуков (Safari 16.4+)
 function audioMode(kind) { try { if (navigator.audioSession) navigator.audioSession.type = kind; } catch { /* */ } }
 // запасной путь для мелодии: обычный <audio> со сгенерированным файлом — на iOS он надёжнее
-let RING_EL = null;
+let RING_EL = null, RING_URL = "", SILENT_URL = "", ringElReady = false;
+function silentUrl() {
+  if (SILENT_URL) return SILENT_URL;
+  const n = 2205, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 22050, true); v.setUint32(28, 44100, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  return (SILENT_URL = URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
+}
 function ringEl() {
   if (RING_EL) return RING_EL;
   const sr = 22050, notes = [659, 784, 988, 784, 988, 1175], len = Math.round(sr * 2.4), d = new Int16Array(len);
@@ -1674,7 +1687,8 @@ function ringEl() {
   w(0, "RIFF"); v.setUint32(4, 36 + len * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, len * 2, true);
   new Int16Array(buf, 44).set(d);
-  RING_EL = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" }))); RING_EL.loop = true; RING_EL.preload = "auto";
+  RING_URL = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  RING_EL = new Audio(RING_URL); RING_EL.loop = true; RING_EL.preload = "auto";
   return RING_EL;
 }
 // ---------- 🎵 мелодия входа ----------
@@ -1749,7 +1763,7 @@ function tone(kind) {
   if (kind === "back") { const f = () => beep(425, 1.0, 0.1); f(); toneT = setInterval(f, 4000); } // гудки: 1 с звук, 3 с тишина
   else if (kind === "ring") {
     if (!GC) audioMode("playback"); // входящий: мелодия громко даже в беззвучном режиме
-    const el = ringEl(); el.currentTime = 0;
+    const el = ringEl(); if (el.src !== RING_URL) { el.src = RING_URL; el.loop = true; } el.currentTime = 0;
     el.play().then(() => { toneT = setInterval(() => navigator.vibrate?.([300, 150, 300]), 2400); }).catch(() => {
       // <audio> не пустили — играю через Web Audio
       const f = () => { [659, 784, 988, 784, 988, 1175].forEach((n, i) => beep(n, 0.17, 0.12, i * 0.19, "triangle")); navigator.vibrate?.([300, 150, 300]); };
@@ -2118,7 +2132,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.17.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.17.1"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2534,7 +2548,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.17.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.17.1" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2599,7 +2613,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.17.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.17.1");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2611,7 +2625,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.17.0");
+  RXmod = RXmod || await import("./relax.js?v=5.17.1");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

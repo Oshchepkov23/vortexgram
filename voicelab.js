@@ -1,6 +1,6 @@
 // VortexGram — «🎙 Голосовой профиль»: запись разных голосов, глубокий анализ, отчёт, текст для ИИ, JSON.
 // Все вычисления на устройстве (voicedsp.js). Звук не сохраняется — только цифры (зашифрованы, если есть пароль VortexGram).
-import { analyzeVoice, note, TARGETS, recommend, aiPrompt, resample, yinTrack } from "./voicedsp.js?v=5.17.0";
+import { analyzeVoice, note, TARGETS, recommend, aiPrompt, resample, yinTrack } from "./voicedsp.js?v=5.17.1";
 
 const KINDS = [["normal", "🗣 Обычный"], ["chest", "🫁 Грудной"], ["head", "🙂 Головной"], ["falsetto", "🎶 Фальцет"], ["whisper", "🤫 Шёпот"], ["velvet", "🧸 Бархатный"], ["low", "⬇️ Низкий"], ["high", "⬆️ Высокий"], ["loud", "📢 Громкий / сцена"], ["fry", "🪵 Штробас (фрай)"], ["custom", "✏️ Свой…"]];
 const PHASES = [
