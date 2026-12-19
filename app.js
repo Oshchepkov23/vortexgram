@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.18.0";
-import * as P from "./privacy.js?v=5.18.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.18.0";
+import * as V from "./voice.js?v=5.19.0";
+import * as P from "./privacy.js?v=5.19.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.19.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.18.0";
+const TG_URL = "./vendor/telegram.js?v=5.19.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.18.0";
+const APP_VERSION = "5.19.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -64,6 +64,65 @@ function modal(title, body, buttons = [["OK", true]]) {
   });
 }
 const info = (title, text) => modal(title, text);
+// ---------- 🔐 облачный пароль Telegram (двухэтапная проверка): помощь при входе ----------
+// автозаполнение из «Паролей» iPhone/iPad, показать/скрыть, вставить, предупреждение о русской раскладке,
+// Caps Lock и пробелах, перевод раскладки одним касанием, восстановление через почту («Забыл пароль»).
+const RU2EN = Object.fromEntries([..."йцукенгшщзхъфывапролджэячсмитьбю.ё"].map((ch, i) => [ch, "qwertyuiop[]asdfghjkl;'zxcvbnm,./`"[i]]));
+const toEnLayout = (s) => [...s].map((ch) => { const l = ch.toLowerCase(), e = RU2EN[l]; return e ? (ch === l ? e : e.toUpperCase()) : ch; }).join("");
+let pwRecovered = false;
+async function cloudPassword(hint, cl = null) {
+  const d = document.createElement("div");
+  d.innerHTML = `<form onsubmit="return false" autocomplete="on">
+    <input type="text" name="username" autocomplete="username" value="Telegram" style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none" tabindex="-1" aria-hidden="true">
+    <div class="hint" style="margin-bottom:.5em">У тебя в Telegram включена двухэтапная проверка — нужен её пароль (не код из SMS).${hint ? `<br>💡 Подсказка: <b>${esc(hint)}</b>` : ""}</div>
+    <div style="display:flex;gap:.4em"><input id="cpw" type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1" placeholder="Облачный пароль">
+    <button type="button" id="cpeye" class="flat" aria-label="Показать пароль">👁</button></div>
+    <div id="cpwarn" class="hint" style="color:var(--red);min-height:1.2em;margin-top:.3em"></div>
+    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin-top:.3em"><button type="button" id="cppaste">📋 Вставить</button><button type="button" id="cpen" class="hidden">🔤 В английскую раскладку</button><button type="button" id="cptrim" class="hidden">✂️ Убрать пробелы</button>${cl ? '<button type="button" id="cpforgot">❓ Забыл пароль</button>' : ""}</div>
+    <div class="hint" style="margin-top:.5em">🔑 На iPad/iPhone можно подставить пароль из «Паролей»: нажми в поле → «Пароли» над клавиатурой. Регистр букв важен.</div></form>`;
+  const inp = d.querySelector("#cpw"), warn = d.querySelector("#cpwarn"), en = d.querySelector("#cpen"), tr = d.querySelector("#cptrim");
+  let caps = false;
+  const check = () => {
+    const v = inp.value, w = [];
+    if (/[а-яё]/i.test(v)) w.push("в пароле русские буквы — может, включена русская раскладка?");
+    if (v !== v.trim()) w.push("в начале или конце пробел");
+    if (caps) w.push("включён Caps Lock");
+    warn.textContent = w.length ? "⚠️ " + w.join(" · ") : "";
+    en.classList.toggle("hidden", !/[а-яё]/i.test(v)); tr.classList.toggle("hidden", v === v.trim());
+  };
+  inp.addEventListener("input", check);
+  inp.addEventListener("keydown", (e) => { caps = !!e.getModifierState?.("CapsLock"); check(); if (e.key === "Enter") { e.preventDefault(); document.querySelector(".modal:last-child .btns .main")?.click(); } });
+  d.querySelector("#cpeye").onclick = () => { inp.type = inp.type === "password" ? "text" : "password"; };
+  d.querySelector("#cppaste").onclick = async () => { try { inp.value = (await navigator.clipboard.readText()).replace(/[\r\n]+$/, ""); check(); } catch { toast("Нажми в поле и выбери «Вставить»"); } };
+  en.onclick = () => { inp.value = toEnLayout(inp.value); check(); };
+  tr.onclick = () => { inp.value = inp.value.trim(); check(); };
+  let forgot = false;
+  d.querySelector("#cpforgot")?.addEventListener("click", () => { forgot = true; document.querySelector(".modal:last-child .btns .main")?.click(); });
+  const ok = await modal("🔐 Облачный пароль", d, [["Отмена", null], ["Войти", true]]);
+  if (forgot && cl) { if (await recoverCloudPassword(cl)) throw new Error("VG_RECOVERED"); return cloudPassword(hint, cl); }
+  if (!ok) throw new Error("AUTH_USER_CANCEL");
+  return inp.value;
+}
+function pwErrText(s) {
+  if (/PASSWORD_HASH_INVALID/.test(s)) return "Неверный облачный пароль.\n\nПроверь раскладку (английская?), Caps Lock и пробелы — в окне пароля есть кнопки, которые это исправят. Не помнишь — нажми «❓ Забыл пароль».";
+  if (/FLOOD/.test(s)) { const n = (s.match(/(\d+)/) || [])[1]; return "Слишком много попыток. Telegram просит подождать" + (n ? ` ${Math.ceil(n / 60)} мин.` : "."); }
+  return s;
+}
+async function recoverCloudPassword(cl) {
+  try {
+    const r = await cl.invoke(new TG.Api.auth.RequestPasswordRecovery());
+    const code = ((await ask("📧 Восстановление пароля", `Telegram отправил код на почту восстановления: ${r.emailPattern}\nВведи код из письма. После этого облачный пароль будет СНЯТ — потом поставь новый в Telegram.`)) || "").replace(/\s/g, "");
+    if (!code) return false;
+    await cl.invoke(new TG.Api.auth.RecoverPassword({ code }));
+    pwRecovered = true; return true;
+  } catch (e) {
+    const msg = String(e.message || e);
+    await info("Восстановление", /PASSWORD_RECOVERY_NA|EMAIL_UNCONFIRMED|PASSWORD_EMPTY/.test(msg)
+      ? "К этому аккаунту не привязана почта восстановления.\n\nЧто можно сделать:\n• вспомнить пароль (посмотри «Пароли» в Настройках iPad, поищи «Telegram»);\n• в приложении Telegram на устройстве, где ты уже вошёл: Настройки → Конфиденциальность → Облачный пароль — там его можно сменить;\n• в официальном Telegram на экране пароля нажать «Забыли пароль?» → сброс аккаунта через 7 дней (крайний случай)."
+      : /CODE_INVALID/.test(msg) ? "Код не подходит — проверь письмо и попробуй ещё раз." : "Не получилось: " + msg);
+    return false;
+  }
+}
 async function ask(title, label, { password = false, value = "", multiline = false } = {}) {
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint" style="white-space:pre-wrap;margin-bottom:.5em">${esc(label)}</div>`;
@@ -382,6 +441,7 @@ async function loginScreen() {
   $("#bybot").onclick = () => { location.hash = "bot"; location.reload(); };
   if (location.hash === "#phone") mode = "phone";
   if (location.hash === "#bot") mode = "bot";
+  try {
   if (mode === "bot") {
     history.replaceState(null, "", location.pathname);
     ["#qr", "#byphone", "#bybot"].forEach((x) => $(x)?.classList.add("hidden"));
@@ -399,15 +459,20 @@ async function loginScreen() {
     await client.start({
       phoneNumber: async () => ((await ask("Вход", "Номер телефона в формате +380…")) || "").replace(/[^\d+]/g, ""),
       phoneCode: async () => ((await ask("Код", "Код из Telegram — САМЫЙ ПОСЛЕДНИЙ (5 цифр).\nНикому его не пересылай.")) || "").replace(/\D/g, ""),
-      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
-      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return /FLOOD|expired|cancel/i.test(String(e.message || e)); },
+      password: (hint) => cloudPassword(hint, client),
+      onError: async (e) => { const s = String(e.message || e); if (/VG_RECOVERED|AUTH_USER_CANCEL/.test(s)) return true; await info("Ошибка входа", pwErrText(s)); return /FLOOD|expired|cancel/i.test(s); },
     });
   } else {
     await client.signInUserWithQrCode({ apiId: Number(S.apiId), apiHash: S.apiHash }, {
       qrCode: async (code) => { await drawQR($("#qr"), "tg://login?token=" + b64url(code.token)); },
-      password: async (hint) => (await ask("Облачный пароль", "Пароль двухэтапной проверки" + (hint ? ` (подсказка: ${hint})` : ""), { password: true })) || "",
-      onError: async (e) => { await info("Ошибка входа", String(e.message || e)); return true; },
+      password: (hint) => cloudPassword(hint, client),
+      onError: async (e) => { const s = String(e.message || e); if (/VG_RECOVERED|AUTH_USER_CANCEL/.test(s)) return true; await info("Ошибка входа", pwErrText(s)); return !/PASSWORD_HASH_INVALID/.test(s); },
     });
+  }
+  } catch (e) {
+    // пароль восстановлен через почту — Telegram уже впустил, хоть процедура входа и прервалась
+    if (!(pwRecovered && (await client.checkAuthorization().catch(() => false)))) throw e;
+    await info("✅ Вход выполнен", "Облачный пароль снят через почту восстановления.\nПоставь новый: Telegram → Настройки → Конфиденциальность → Облачный пароль.");
   }
   S.session = client.session.save(); save();
   L.classList.add("hidden");
@@ -568,7 +633,9 @@ async function bubble(c, m, rec) {
   if (m?.replyTo?.replyToMsgId) { const q = await dbGet(m.peerId?.className === "PeerChannel" ? `c:${m.peerId.channelId}:${m.replyTo.replyToMsgId}` : `p:${m.replyTo.replyToMsgId}`); html += `<div class="quote">${esc(q ? (q.text || KIND_LABEL[q.kind] || "") : "ответ на сообщение").slice(0, 90)}</div>`; }
   for (const e of rec?.edits || []) html += `<div class="was">было: ${esc(e)}</div>`;
   const rich = m && RICH.has(kind);
-  if (kind && kind !== "webpage" && !rich) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
+  const vp = m && kind === "voice";
+  if (vp) html += voiceHtml(m);
+  else if (kind && kind !== "webpage" && !rich) html += `<div class="media" data-kind="${kind}"><span>${KIND_LABEL[kind] || ""}${rec?.fname || (m && fileName(m)) ? " " + esc(rec?.fname || fileName(m)) : ""}</span>${m ? `<button data-dl>${kind === "voice" || kind === "audio" ? "▶" : "Открыть"}</button>` : ""}</div>`;
   if (rich) html += `<div class="media rich" data-kind="${kind}"></div>`;
   if (text) html += `<div class="txt">${linkify(text)}</div>`;
   if (m && kind === "webpage") html += webCard(m.media.webpage);
@@ -577,12 +644,78 @@ async function bubble(c, m, rec) {
   b.innerHTML = html;
   const dl = b.querySelector("[data-dl]");
   if (dl) dl.onclick = () => openMedia(m, kind, b, dl);
+  if (vp) bindVoice(c, m, b);
   if (rich) { if (kind === "sticker" || (kind === "dice" && !text)) { b.classList.add("stk"); row.classList.add("stkrow"); } renderRich(c, m, kind, b.querySelector(".media.rich"), b).catch((e) => console.warn("media", e)); }
   onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
   row.append(b); return row;
 }
 
 const mediaCache = new Map();
+// ---------- 🎤 голосовые как в Telegram: волна, прогресс, скорость, «прослушано» ----------
+// Волна — из самого сообщения (Telegram хранит её в 5-битном виде); точка — ещё не прослушано.
+// Своё голосовое: «🎧 прослушано» / «не прослушано» — меняется сразу, когда собеседник послушал.
+function voiceAttr(m) { return (m.media?.document?.attributes || []).find((x) => x.className === "DocumentAttributeAudio") || {}; }
+function decodeWave(w) {
+  const b = w ? Uint8Array.from(w) : new Uint8Array(0), n = Math.floor(b.length * 8 / 5), out = [];
+  for (let i = 0; i < n; i++) { const bit = i * 5, k = bit >> 3, s = bit & 7; out.push((((b[k] | ((b[k + 1] || 0) << 8)) >> s) & 31) / 31); }
+  return out;
+}
+function waveBars(m, count = 40) {
+  let w = decodeWave(voiceAttr(m).waveform);
+  if (!w.length) { let x = Number(m.id) || 1; w = Array.from({ length: count }, () => ((x = (x * 16807) % 2147483647) % 1000) / 1000 * 0.6 + 0.15); }
+  const out = []; for (let i = 0; i < count; i++) { const a = Math.floor(i * w.length / count), z = Math.max(a + 1, Math.floor((i + 1) * w.length / count)); out.push(Math.max(...w.slice(a, z))); }
+  return out;
+}
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function voiceHtml(m) {
+  const dur = voiceAttr(m).duration || 0, unread = !!m.mediaUnread;
+  return `<div class="vplay${unread ? " unread" : ""}"><button class="vpb" aria-label="Слушать">▶</button>
+    <div class="vpw"><div class="vwave">${waveBars(m).map((h) => `<i style="height:${Math.round(12 + h * 88)}%"></i>`).join("")}</div>
+    <div class="vpi"><span class="vtime">${mmss(dur)}</span>${unread && !m.out ? '<span class="vdot"></span>' : ""}<button class="vspd">${(S.voiceSpeed || 1)}×</button>
+    ${m.out ? `<span class="vheard">${unread ? "🎧 не прослушано" : "🎧✓✓ прослушано"}</span>` : ""}</div></div></div>`;
+}
+function bindVoice(c, m, b) {
+  const box = b.querySelector(".vplay"), btn = box.querySelector(".vpb"), bars = [...box.querySelectorAll(".vwave i")], time = box.querySelector(".vtime"), spd = box.querySelector(".vspd");
+  const dur = voiceAttr(m).duration || 0;
+  let au = null, loading = null;
+  const paint = () => { const d = au?.duration && isFinite(au.duration) ? au.duration : dur, f = d ? (au?.currentTime || 0) / d : 0; bars.forEach((x, i) => x.classList.toggle("on", i / bars.length < f)); time.textContent = au && (au.currentTime > 0 || !au.paused) ? mmss(au.currentTime) : mmss(d); };
+  const load = () => loading || (loading = (async () => {
+    let url = mediaCache.get(storeKey(m));
+    if (!url) { btn.textContent = "…"; const buf = await client.downloadMedia(m, {}); url = URL.createObjectURL(new Blob([buf], { type: m.media?.document?.mimeType || "audio/ogg" })); mediaCache.set(storeKey(m), url); }
+    au = document.createElement("audio"); au.src = url; au.preload = "auto"; au.style.display = "none"; box.append(au);
+    au.playbackRate = S.voiceSpeed || 1;
+    au.addEventListener("play", () => { btn.textContent = "❚❚"; box.classList.add("playing"); listened(); });
+    au.addEventListener("pause", () => { btn.textContent = "▶"; box.classList.remove("playing"); });
+    au.addEventListener("timeupdate", paint);
+    au.addEventListener("ended", () => { au.currentTime = 0; paint(); playNextVoice(b); });
+    return au;
+  })().catch((e) => { btn.textContent = "▶"; loading = null; toast("Не загрузилось: " + e.message); throw e; }));
+  const listened = () => {
+    if (!m.mediaUnread || m.out) return;
+    m.mediaUnread = false; box.classList.remove("unread"); box.querySelector(".vdot")?.remove();
+    if (S.noListenMark || S.ghost || isBot) return; // в настройках можно не сообщать «прослушано»
+    const ch = m.peerId?.className === "PeerChannel";
+    try { client.invoke(ch ? new TG.Api.channels.ReadMessageContents({ channel: c.entity, id: [m.id] }) : new TG.Api.messages.ReadMessageContents({ id: [m.id] })).catch(() => {}); } catch { /* */ }
+  };
+  btn.onclick = async () => { const a = await load(); if (a.paused) a.play().catch(() => {}); else a.pause(); };
+  box.querySelector(".vwave").onclick = async (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), a = await load();
+    const go = () => { a.currentTime = f * (isFinite(a.duration) ? a.duration : dur); paint(); if (a.paused) a.play().catch(() => {}); };
+    if (a.readyState >= 1) go(); else a.addEventListener("loadedmetadata", go, { once: true });
+  };
+  spd.onclick = () => { const v = { 1: 1.5, 1.5: 2, 2: 1 }[S.voiceSpeed || 1] || 1; S.voiceSpeed = v; save(); document.querySelectorAll(".vspd").forEach((x) => (x.textContent = v + "×")); document.querySelectorAll(".vplay audio").forEach((x) => (x.playbackRate = v)); };
+  box._play = async () => (await load()).play().catch(() => {});
+}
+// как в Telegram: дослушал — сразу играет следующее непрослушанное голосовое ниже
+function playNextVoice(b) {
+  const all = [...document.querySelectorAll("#msgs .vplay")], i = all.indexOf(b.querySelector(".vplay"));
+  const next = all.slice(i + 1).find((x) => x.classList.contains("unread") && !x.closest(".row.out"));
+  next?._play?.();
+}
+// собеседник прослушал моё голосовое — обновляю отметку
+function markHeard(ids) {
+  for (const id of ids) { const v = document.querySelector(`#msgs .row.out[data-id="${id}"] .vplay`); if (!v) continue; v.classList.remove("unread"); const h = v.querySelector(".vheard"); if (h) h.textContent = "🎧✓✓ прослушано"; }
+}
 async function openMedia(m, kind, b, btn, auto = false) {
   try {
     if (btn) btn.textContent = "…";
@@ -910,6 +1043,7 @@ async function onRaw(u) {
   try {
     if (GC && (await onCallRaw(u))) return;
     if (!isBot && (u.className === "UpdatePhoneCall" || u.className === "UpdatePhoneCallSignalingData")) { await onPhoneUpdate(u); return; }
+    if (u?.className === "UpdateReadMessagesContents" || u?.className === "UpdateChannelReadMessagesContents") { markHeard(u.messages || []); return; }
     if (u instanceof A.UpdateDeleteMessages || u instanceof A.UpdateDeleteChannelMessages) {
       const pref = u instanceof A.UpdateDeleteChannelMessages ? `c:${u.channelId}:` : "p:";
       for (const id of u.messages) {
@@ -1150,7 +1284,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.18.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.19.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1179,7 +1313,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.18.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.19.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1188,7 +1322,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.18.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.19.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1322,7 +1456,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.18.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.19.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1921,6 +2055,7 @@ function privacyDialog() {
     ["ghost", "👻 Призрак", "Ты всегда офлайн, не видно «печатает» и «прочитано»"],
     ["noRead", "🙈 Читать без отметки «прочитано»", "Собеседник не увидит две галочки"],
     ["noTyping", "⌨ Не показывать «печатает…»", ""],
+    ["noListenMark", "🎧 Слушать голосовые без отметки «прослушано»", "Собеседник не увидит, что ты послушал его голосовое (точка у него не пропадёт)"],
     ["saveDeleted", "🗑 Сохранять удалённые и изменённые сообщения", "Пока VortexGram открыт или был открыт, когда они пришли"],
     ["notifyDeleted", "🔔 Сообщать, когда кто-то удалил или изменил сообщение", ""],
     ["notifyNew", "🔔 Уведомления о новых сообщениях", "На iPad — только если VortexGram добавлен на экран «Домой»"],
@@ -2140,7 +2275,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.18.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.19.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2556,7 +2691,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.18.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.19.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2621,7 +2756,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.18.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.19.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2633,7 +2768,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.18.0");
+  RXmod = RXmod || await import("./relax.js?v=5.19.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

@@ -313,6 +313,20 @@ input[type=range] { padding: 0; }
   body.inchat #side { display: none; } body.inchat #main { display: flex; }
 }
 @media (min-width: 761px) { #back { display: none; } }
+
+/* голосовые как в Telegram */
+.vplay { display: flex; gap: .55em; align-items: center; min-width: 14em; max-width: 22em; padding: .15em 0; }
+.vplay .vpb { width: 2.6em; height: 2.6em; flex: none; border-radius: 50%; background: var(--acc); color: #fff; font-size: 1em; display: grid; place-items: center; padding: 0; }
+.vplay .vpw { flex: 1; min-width: 0; }
+.vplay .vwave { display: flex; align-items: center; gap: 2px; height: 1.9em; cursor: pointer; }
+.vplay .vwave i { flex: 1; min-width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 35%, transparent); transition: background .12s; }
+.vplay .vwave i.on { background: var(--acc); }
+.row.out .vplay .vwave i.on { background: var(--fg); }
+.vplay .vpi { display: flex; align-items: center; gap: .45em; font-size: .75em; color: var(--dim); margin-top: .1em; }
+.vplay .vdot { width: .5em; height: .5em; border-radius: 50%; background: var(--acc); }
+.vplay .vspd { font-size: 1em; padding: .05em .45em; border-radius: 8px; background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
+.vplay .vheard { margin-left: auto; }
+.vplay.unread .vheard { opacity: .75; }
 </style>
 </head>
 <body>
@@ -366,6 +380,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.18.0"></script>
+<script type="module" src="app.js?v=5.19.0"></script>
 </body>
 </html>
