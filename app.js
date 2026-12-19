@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.16.0";
-import * as P from "./privacy.js?v=5.16.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.16.0";
+import * as V from "./voice.js?v=5.17.0";
+import * as P from "./privacy.js?v=5.17.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.17.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.16.0";
+const TG_URL = "./vendor/telegram.js?v=5.17.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.16.0";
+const APP_VERSION = "5.17.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEF = {
   apiId: "", apiHash: "", session: "", fontSize: 20, contrast: false,
   ghost: false, noRead: false, noTyping: false, saveDeleted: true, notifyDeleted: true, notifyNew: true, notifSound: "Стекло", push: false, videoBg: "blur", videoFx: "none", videoMask: "none",
-  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true, spyDetect: false, shield: true,
+  silent: false, noPreview: false, stripMeta: true, geoWarn: true, torWatch: true, pinHash: "", pinSalt: "", autolockMin: 0, pinLen: 0, pinDigits: true, bioId: "", antiPeek: true, spyDetect: false, shield: true, lockSound: true,
   voicePreset: "Мой голос (без эффекта)", voiceCustom: { ...V.DEFAULT }, userVoices: {},
   rules: [], aiKey: "", aiModel: "claude-haiku-5-5", hidden: [],
 };
@@ -1150,7 +1150,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.16.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.17.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1179,7 +1179,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.16.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.17.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1188,7 +1188,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.16.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.17.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1322,7 +1322,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.16.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.17.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -1677,6 +1677,62 @@ function ringEl() {
   RING_EL = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" }))); RING_EL.loop = true; RING_EL.preload = "auto";
   return RING_EL;
 }
+// ---------- 🎵 мелодия входа ----------
+// Колокольчики по аккорду Dmaj9 снизу вверх + мягкий пэд + лёгкое мерцание, всё в «зале» (реверберация).
+// Звуки нажатий цифр нарочно НЕ делаю: по ним можно было бы посчитать длину пароля.
+let chimeRev = null;
+function chimeBus(a) {
+  if (chimeRev?.ctx === a) return chimeRev;
+  const comp = a.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 3; comp.connect(a.destination);
+  const out = a.createGain(); out.gain.value = 2.2; out.connect(comp);
+  const dry = a.createGain(); dry.gain.value = 0.85; dry.connect(out);
+  const conv = a.createConvolver(), len = Math.round(a.sampleRate * 2.6), ir = a.createBuffer(2, len, a.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (i < a.sampleRate * 0.012 ? i / (a.sampleRate * 0.012) : 1); }
+  conv.buffer = ir; const wet = a.createGain(); wet.gain.value = 0.42; conv.connect(wet); wet.connect(out);
+  const tone2 = a.createBiquadFilter(); tone2.type = "lowpass"; tone2.frequency.value = 6500; tone2.connect(dry); tone2.connect(conv);
+  return (chimeRev = { ctx: a, in: tone2 });
+}
+function bell(a, bus, f, t, vol, pan, dec = 1.6) {
+  const p = a.createStereoPanner ? a.createStereoPanner() : null; if (p) { p.pan.value = pan; p.connect(bus.in); }
+  [[1, 1, dec], [2.0, 0.28, dec * 0.6], [3.0, 0.1, dec * 0.4], [4.16, 0.05, dec * 0.25]].forEach(([r, g0, d], k) => {
+    for (const det of k ? [0] : [-4, 4]) { // основной тон — два слегка расстроенных голоса: «живой» звон
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = "sine"; o.frequency.value = f * r; o.detune.value = det;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * g0 / (k ? 1 : 2), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(p || bus.in); o.start(t); o.stop(t + d + 0.05);
+    }
+  });
+}
+function unlockChime(force = false) {
+  if (!force && S.lockSound === false) return;
+  try {
+    const a = toneAC(); if (a.state !== "running") a.resume().catch(() => {});
+    const bus = chimeBus(a), t = a.currentTime + 0.03;
+    // пэд: D4 A4 F♯4 — мягкое «раскрытие»
+    [293.66, 440, 369.99].forEach((f, i) => {
+      const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
+      o.type = "triangle"; o.frequency.value = f; lp.type = "lowpass"; lp.frequency.setValueAtTime(500, t); lp.frequency.linearRampToValueAtTime(1800, t + 0.6);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.35 + i * 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      o.connect(lp).connect(g).connect(bus.in); o.start(t); o.stop(t + 2.3);
+    });
+    // арпеджио колокольчиков: D5 F♯5 A5 C♯6 E6, слева направо
+    [587.33, 739.99, 880, 1108.73, 1318.51].forEach((f, i) => bell(a, bus, f, t + 0.08 + i * 0.085, 0.11 - i * 0.008, -0.6 + i * 0.3));
+    // финальное мерцание
+    bell(a, bus, 2349.32, t + 0.62, 0.025, 0.2, 1.2); bell(a, bus, 1760, t + 0.7, 0.03, -0.2, 1.4);
+  } catch { /* звук недоступен */ }
+}
+function wrongChime() {
+  if (S.lockSound === false) return;
+  try {
+    const a = toneAC(), bus = chimeBus(a), t = a.currentTime + 0.02;
+    [[220, 0], [174.61, 0.13]].forEach(([f, dt]) => {
+      const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
+      o.type = "triangle"; o.frequency.value = f; lp.type = "lowpass"; lp.frequency.value = 900;
+      g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(0.07, t + dt + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.35);
+      o.connect(lp).connect(g).connect(bus.in); o.start(t + dt); o.stop(t + dt + 0.4);
+    });
+  } catch { /* */ }
+}
 function beep(freq, dur, vol = 0.12, at = 0, type = "sine") {
   try {
     const a = toneAC(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
@@ -1870,6 +1926,8 @@ function privacyDialog() {
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spydet" ${S.spyDetect ? "checked" : ""}><span>👀 Детектор подглядывающих<br><span class="hint">пока вводишь пароль, фронтальная камера смотрит, нет ли за тобой второго лица. Если есть — кнопки мгновенно гаснут. Всё на устройстве, видео никуда не уходит</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="spylightchk" ${S.spyLight !== false ? "checked" : ""}><span>🌙 Ночной режим детектора — подсветка экраном<br><span class="hint">в темноте кадр для ИИ осветляется сам; если совсем темно — края экрана мягко светят, чтобы камера видела лица</span></span></label>
     <label class="ck" style="margin-top:.5em"><input type="checkbox" id="shieldchk" ${S.shield ? "checked" : ""}><span>🛡 Шторка для переписки<br><span class="hint">когда сворачиваешь приложение или переключаешься — чаты размыты, в списке приложений их не прочитать</span></span></label>
+    <label class="ck" style="margin-top:.5em"><input type="checkbox" id="locksnd" ${S.lockSound !== false ? "checked" : ""}><span>🎵 Мелодия при входе<br><span class="hint">красивый звук, когда открываешь VortexGram паролем, Face ID или отпечатком (при беззвучном режиме не играет)</span></span></label>
+    <button id="locksndt" style="margin-top:.3em">▶ Послушать мелодию входа</button>
     <div id="biobox"></div>
     <div style="margin-top:.6em">🧨 Стереть всё после неверных попыток: <select id="wipesel" style="width:auto">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === (S.wipeAfter ?? 10) ? "selected" : ""}>${n ? n + " попыток" : "никогда"}</option>`).join("")}</select></div>
     ${vaultMeta() ? '<button id="newrc" style="margin-top:.5em">🔑 Новый код восстановления</button>' : ""}
@@ -1877,6 +1935,8 @@ function privacyDialog() {
     ${vaultMeta() || S.pinHash ? '<button id="pinoff" style="margin-top:.5em">Убрать пароль</button>' : ""}`;
   d.append(pin);
   pin.querySelector("#antipeek").onchange = (e) => { S.antiPeek = e.target.checked; save(); };
+  pin.querySelector("#locksnd").onchange = (e) => { S.lockSound = e.target.checked; save(); if (e.target.checked) unlockChime(true); };
+  pin.querySelector("#locksndt").onclick = () => unlockChime(true);
   pin.querySelector("#wipesel").onchange = (e) => { S.wipeAfter = +e.target.value; save(); };
   pin.querySelector("#zonesbtn").onclick = zonesDialog;
   pin.querySelector("#newrc")?.addEventListener("click", async () => {
@@ -2058,7 +2118,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.16.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.17.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -2191,7 +2251,7 @@ function lockScreen() {
     const pad = $("#lockpad"), txt = $("#pin"), st = $("#lockst"), dots = $("#lockdots");
     const digits = S.pinLen > 0; // старый пароль неизвестного вида — обычное поле
     pad.classList.toggle("hidden", !digits);
-    const done = () => { spyStop(); L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
+    const done = () => { spyStop(); unlockChime(); L.classList.add("hidden"); typed = ""; lockBusy = null; ok(); };
     if (S.spyDetect) spyStart(L);
     const pulse = () => { // длину PIN не показываю — только «вспышка» на каждое нажатие
       dots.classList.remove("blink"); void dots.offsetWidth; dots.classList.add("blink");
@@ -2205,7 +2265,7 @@ function lockScreen() {
         if (!vaultMeta()) { const code = await vaultCreate(v); S.pinHash = ""; save(); setTimeout(() => showRecoveryCode(code, true), 800); } // переход старого PIN на сейф
         return done();
       }
-      pinFails++; typed = ""; txt.value = ""; pulse(); navigator.vibrate?.([60, 40, 60]);
+      pinFails++; typed = ""; txt.value = ""; pulse(); navigator.vibrate?.([60, 40, 60]); wrongChime();
       { const m = vaultMeta(); if (m) { m.fails = (m.fails || 0) + 1; vaultSet(m);
         const left = (S.wipeAfter || 10) - m.fails;
         if (S.wipeAfter && left <= 0) { st.textContent = "Стираю данные…"; await wipeEverything(); alert("VortexGram: превышено число попыток. Все данные приложения на этом устройстве стёрты."); return location.reload(); }
@@ -2474,7 +2534,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.16.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.17.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -2539,7 +2599,7 @@ function pcSettingsBlock() {
 // Цифры голоса — биометрия: в базе храню зашифрованными ключом сейфа, если пароль VortexGram задан.
 let VLmod = null;
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.16.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.17.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -2551,7 +2611,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.16.0");
+  RXmod = RXmod || await import("./relax.js?v=5.17.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
