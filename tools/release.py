@@ -13,7 +13,7 @@ import datetime, json, re, shutil, sys
 from pathlib import Path
 
 R = Path(__file__).resolve().parent.parent
-FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js", "relax.js", "voicelab.js", "voicedsp.js"]
+FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js", "relax.js", "voicelab.js", "voicedsp.js", "mesh.js", "qrscan.js"]
 VJ = R / "versions.json"
 
 
@@ -34,7 +34,7 @@ def save(v):
 
 def bump(new):
     old = cur_version()
-    for f in ["app.js", "index.html", "sw.js", "voicelab.js"]:
+    for f in ["app.js", "index.html", "sw.js", "voicelab.js", "mesh.js"]:
         p = R / f
         p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
     print(f"версия {old} → {new}")
