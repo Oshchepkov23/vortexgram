@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.24.2";
-import * as P from "./privacy.js?v=5.24.2";
-import { THEMES, applyTheme } from "./themes.js?v=5.24.2";
+import * as V from "./voice.js?v=5.24.3";
+import * as P from "./privacy.js?v=5.24.3";
+import { THEMES, applyTheme } from "./themes.js?v=5.24.3";
 
-const TG_URL = "./vendor/telegram.js?v=5.24.2";
+const TG_URL = "./vendor/telegram.js?v=5.24.3";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.24.2";
+const APP_VERSION = "5.24.3";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -525,7 +525,7 @@ async function loginScreen() {
   devTapper($("#lgo"));
   if (S.testEnv) {
     $("#bytest").onclick = pickTestAccount;
-    $("#bytestnum").onclick = async () => { const n = ((await ask("Тестовый номер", "Номер вида 99966XYYYY (X — 1, 2 или 3):" + (S.testPhones?.length ? "\nТвои: " + S.testPhones.join(", ") : ""), S.testPhones?.[0] || "")) || "").replace(/\D/g, ""); if (/^99966[123]\d{4}$/.test(n)) { S.testWant = n; save(); location.hash = "test"; location.reload(); } else if (n) toast("Нужен номер 99966XYYYY, X = 1, 2 или 3"); };
+    $("#bytestnum").onclick = async () => { const n = ((await ask("Тестовый номер", "Номер вида 999662XXXX:" + (S.testPhones?.length ? "\nТвои: " + S.testPhones.join(", ") : ""), S.testPhones?.[0] || "")) || "").replace(/\D/g, ""); if (/^999662\d{4}$/.test(n)) { S.testWant = n; save(); location.hash = "test"; location.reload(); } else if (n) toast("Нужен номер вида 999662XXXX"); };
     $("#byreal").onclick = () => setTestEnv(false);
   }
   if (location.hash === "#test" && S.testEnv) mode = "test";
@@ -535,20 +535,42 @@ async function loginScreen() {
   if (mode === "test") {
     history.replaceState(null, "", location.pathname);
     $("#qr").classList.add("hidden");
-    const phone = S.testWant || "99966" + (1 + Math.floor(Math.random() * 3)) + String(Math.floor(Math.random() * 10000)).padStart(4, "0"), dc = phone[5];
-    delete S.testWant; save();
-    const codes = [dc.repeat(5), dc.repeat(6)]; // код у тестовых номеров — цифра дата-центра 5 (или 6) раз
-    toast("🧪 Вхожу: +" + phone, 4000);
-    await client.start({
-      phoneNumber: async () => phone,
-      phoneCode: async () => codes.shift() || dc.repeat(5),
-      firstAndLastNames: async () => S.testName || ["Тест", phone.slice(-4)],
-      password: (hint) => cloudPassword(hint, client),
-      onError: async (e) => { const s = String(e.message || e); if (/PHONE_CODE_INVALID/.test(s) && codes.length) return false; await info("🧪 Тестовый вход", s); return true; },
-    });
+    // вход на тест-сервер напрямую через API: номер 999662XXXX (тот же дата-центр 2, к которому подключён VortexGram),
+    // код «22222» (или «222222»). Номера общие для всех разработчиков мира: если на номере чужой пароль — беру другой.
+    const want = S.testWant, nm = S.testName || null; delete S.testWant; save();
+    const A = TG.Api, gen = () => "999662" + String(Math.floor(Math.random() * 10000)).padStart(4, "0");
+    let done = null, lastErr = "";
+    for (let attempt = 0; attempt < (want ? 1 : 6) && !done; attempt++) {
+      const phone = want && attempt === 0 ? want : gen();
+      toast("🧪 Вхожу: +" + phone + (attempt ? ` (попытка ${attempt + 1})` : ""), 4000);
+      let sent;
+      try { sent = await client.invoke(new A.auth.SendCode({ phoneNumber: phone, apiId: Number(S.apiId), apiHash: S.apiHash, settings: new A.CodeSettings({}) })); }
+      catch (e) { lastErr = String(e.errorMessage || e.message); if (/FLOOD/.test(lastErr)) break; continue; }
+      const dc = phone[5];
+      for (const code of [dc.repeat(5), dc.repeat(6)]) {
+        try {
+          let r = await client.invoke(new A.auth.SignIn({ phoneNumber: phone, phoneCodeHash: sent.phoneCodeHash, phoneCode: code }));
+          if (r.className === "auth.AuthorizationSignUpRequired") {
+            const [f, l] = nm || ["Тест", phone.slice(-4)];
+            r = await client.invoke(new A.auth.SignUp({ phoneNumber: phone, phoneCodeHash: sent.phoneCodeHash, firstName: f, lastName: l || "" }));
+          }
+          done = phone; break;
+        } catch (e) {
+          lastErr = String(e.errorMessage || e.message);
+          if (/PHONE_CODE_INVALID/.test(lastErr)) continue;
+          if (/SESSION_PASSWORD_NEEDED/.test(lastErr)) {
+            if (want) { try { await client.signInWithPassword({ apiId: Number(S.apiId), apiHash: S.apiHash }, { password: (h) => cloudPassword(h, client), onError: async (er) => /AUTH_USER_CANCEL|VG_RECOVERED/.test(String(er.message)) }); done = phone; } catch { /* */ } }
+            break; // на этом номере чужой облачный пароль — пробую другой номер
+          }
+          break;
+        }
+      }
+    }
+    if (!done) { await modal("🧪 Тестовый вход не получился", "Telegram ответил: " + (lastErr || "нет ответа") + "\n\nНажми «Попробовать ещё» — VortexGram возьмёт другие номера.", [["🔄 Попробовать ещё", true]], { sticky: true }); location.hash = "test"; return location.reload(); }
+    const phone = done;
     S.testPhone = phone; S.testPhones = [...new Set([phone, ...(S.testPhones || [])])].slice(0, 20);
-    const nm = S.testName ? S.testName.join(" ") : "Тест " + phone.slice(-4); delete S.testName;
-    S.testAccounts = [{ phone, name: nm, session: "" }, ...(S.testAccounts || []).filter((x) => x.phone !== phone)].slice(0, 20);
+    const nmS = nm ? nm.join(" ") : "Тест " + phone.slice(-4); delete S.testName;
+    S.testAccounts = [{ phone, name: nmS, session: "" }, ...(S.testAccounts || []).filter((x) => x.phone !== phone)].slice(0, 20);
   } else if (mode === "bot") {
     history.replaceState(null, "", location.pathname);
     ["#qr", "#byphone", "#bybot"].forEach((x) => $(x)?.classList.add("hidden"));
@@ -610,7 +632,7 @@ async function boot() {
     }
   } catch (e) {
     console.error(e);
-    if (/AUTH_USER_CANCEL/.test(String(e.message || e))) {
+    if (/AUTH_USER_CANCEL/.test(String(e.message || e)) && !S.testEnv) {
       await modal("Вход не завершён", "Telegram просит облачный пароль (двухэтапная проверка).\n\nНе помнишь — в окне пароля нажми «❓ Забыл пароль»: код придёт на почту.\nПароль записан — «📄 Пароль на листочке» и «🔍 Сверить по буквам».", [["🔄 Войти снова", true]], { sticky: true });
       return location.reload();
     }
@@ -621,7 +643,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.24.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.24.3").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1484,7 +1506,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.24.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.24.3");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1513,7 +1535,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.24.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.24.3");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1522,7 +1544,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.24.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.24.3"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1656,7 +1678,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.24.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.24.3");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2462,11 +2484,11 @@ const DC_PLACE = { 1: "дата-центр 1 · Америка", 2: "дата-ц
 async function pickTestAccount() {
   const used = new Set((S.testAccounts || []).map((x) => x.phone));
   const pool = TEST_PEOPLE.slice().sort(() => Math.random() - 0.5).slice(0, 8).map((p, i) => {
-    let ph; do { ph = "99966" + (1 + (i % 3)) + String(Math.floor(Math.random() * 10000)).padStart(4, "0"); } while (used.has(ph)); return { p, ph };
+    let ph; do { ph = "999662" + String(Math.floor(Math.random() * 10000)).padStart(4, "0"); } while (used.has(ph)); return { p, ph };
   });
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint" style="margin-bottom:.5em">Выбери, кем будет новый тестовый аккаунт. Номер создастся на тестовом сервере Telegram, код подставится сам.</div>
-    ${pool.map((x, i) => `<button data-i="${i}" style="display:flex;justify-content:space-between;width:100%;margin:.25em 0;text-align:left"><span>${x.p[0]} <b>${esc(x.p[1] + " " + x.p[2])}</b></span><span style="color:var(--dim)">+${x.ph.slice(0, 5)} ${x.ph[5]} ${x.ph.slice(6)}<br><small>${DC_PLACE[x.ph[5]]}</small></span></button>`).join("")}
+    ${pool.map((x, i) => `<button data-i="${i}" style="display:flex;justify-content:space-between;width:100%;margin:.25em 0;text-align:left"><span>${x.p[0]} <b>${esc(x.p[1] + " " + x.p[2])}</b></span><span style="color:var(--dim)">+${x.ph.slice(0, 5)} ${x.ph[5]} ${x.ph.slice(6)}</span></button>`).join("")}
     <button id="tpown" class="flat" style="margin-top:.3em">✏️ Своё имя…</button>`;
   let chosen = null;
   d.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => { chosen = pool[+b.dataset.i]; document.querySelector(".modal:last-child .btns button")?.click(); }));
@@ -2616,7 +2638,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.24.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.24.3"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3035,7 +3057,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.24.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.24.3" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3103,7 +3125,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.24.2");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.24.3");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3120,7 +3142,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.24.2");
+  VLmod = VLmod || await import("./voicelab.js?v=5.24.3");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3132,7 +3154,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.24.2");
+  RXmod = RXmod || await import("./relax.js?v=5.24.3");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
