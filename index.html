@@ -128,7 +128,14 @@ textarea { resize: none; }
 #replybar { display: flex; align-items: center; gap: .5em; background: var(--side); padding: .3em .7em; border-top: 1px solid var(--border); color: var(--acc); font-size: .85em; }
 #replybar span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #inputbar { display: flex; align-items: flex-end; gap: .3em; background: var(--side); padding: .4em .5em calc(.4em + env(safe-area-inset-bottom)); }
-#input { border: none; background: var(--bg); border-radius: 18px; max-height: 8em; }
+#input { border: none; background: var(--bg); border-radius: 18px; max-height: 8em; min-width: 0; flex: 1; }
+#input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* узкие телефоны (iPhone SE, маленькие Android): кнопки компактнее — имя собеседника и поле ввода не сжимаются в «М…» */
+@media (max-width: 420px) {
+  #inputbar { gap: .1em; padding-left: .3em; padding-right: .3em; } #inputbar > button.flat { padding: .45em .4em; }
+  #chathead { gap: .3em; padding-left: .3em; padding-right: .3em; } #chathead button.callic { width: 2.1em; height: 2.1em; padding: 0; } #chathead #chatmenu { padding: .4em .35em; }
+  #chathead .ava, #chathead .avatar { width: 2.2em; height: 2.2em; }
+}
 #recbar { flex: 1; display: flex; align-items: center; gap: .5em; font-weight: 600; } .dot { width: .8em; height: .8em; border-radius: 50%; background: #e53; animation: bl 1s infinite; } @keyframes bl { 50% { opacity: .2; } }
 #toast { position: fixed; left: 50%; bottom: 6em; transform: translateX(-50%); background: #000d; color: #fff; padding: .6em 1.1em; border-radius: 14px; z-index: 50; max-width: 90%; text-align: center; }
 #phonebar { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 3.5em); transform: translateX(-50%); width: min(460px, 94vw); z-index: 35; text-align: center;
@@ -235,7 +242,7 @@ body.desk .menu div { padding: .45em .8em; }
 #relax .rxnote { max-width: 46em; margin: 1.2em auto 0; }
 #relax .rxsleep { max-width: 46em; margin: .4em auto 0; padding: .9em 1em; border-radius: 20px; background: linear-gradient(135deg, #1e1b4b, #0f172a); border: 1px solid #6366f155; }
 #relax .rxsleep.playing { box-shadow: 0 0 2.5em #6366f155; border-color: #818cf8; }
-#relax .rxsh { display: flex; gap: .7em; align-items: center; } #relax .rxsh > span:nth-child(2) { flex: 1; } #relax .rxsh small { color: #a5b4fc; }
+#relax .rxsh { display: flex; gap: .7em; align-items: center; flex-wrap: wrap; } #relax .rxsh > span:nth-child(2) { flex: 1; min-width: 10em; } #relax .rxsh #slgo { margin-left: auto; } #relax .rxsh small { color: #a5b4fc; }
 #relax .rxprof { margin-top: .7em; display: flex; flex-wrap: wrap; gap: .4em; align-items: center; color: #9fb3c8; font-size: .9em; }
 #relax .rxp { padding: .35em .7em; border-radius: 1em; background: #ffffff10; border: 1px solid #ffffff1a; color: inherit; font: inherit; }
 #relax .rxp.on { background: #6366f1; color: #fff; border-color: transparent; }
@@ -306,6 +313,45 @@ body.shielded::after { content: "🔒 VortexGram"; position: fixed; inset: 0; di
 #lock, #login { position: fixed; inset: 0; background: var(--bg); z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8em; padding: 1.5em; text-align: center; overflow-y: auto; }
 #login .card { width: min(620px, 100%); display: flex; flex-direction: column; gap: .7em; }
 #qr { background: #fff; padding: 14px; border-radius: 16px; width: min(80vw, 380px); height: min(80vw, 380px); margin: 0 auto; }
+/* ✨ экран входа 5.26: карточки, крупные кнопки, ничего не обрезается на маленьких экранах */
+#login { justify-content: flex-start; padding: max(1.2em, env(safe-area-inset-top)) max(1em, env(safe-area-inset-right)) max(1.2em, env(safe-area-inset-bottom)) max(1em, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--acc) 22%, transparent), transparent 60%), var(--bg); }
+#login .card.lg { margin: auto 0; gap: .75em; }
+.lghead { display: flex; flex-direction: column; align-items: center; gap: .25em; margin-bottom: .3em; }
+.lgicon { width: 4.2em; height: 4.2em; border-radius: 1.2em; background: url("icon-192.png") center/cover, var(--acc); box-shadow: 0 10px 30px color-mix(in srgb, var(--acc) 35%, transparent); }
+.lghead .logo { font-size: 1.9em; letter-spacing: -.01em; } .lgsub { color: var(--dim); font-size: .9em; }
+.lgqr { display: flex; flex-direction: column; align-items: center; gap: .9em; background: var(--side); border: 1px solid var(--border); border-radius: 22px; padding: 1.1em; }
+.lgqr:has(#qr.hidden) { display: none; }
+.lgqr #qr { width: min(64vw, 300px); height: min(64vw, 300px); margin: 0; }
+.lgsteps { text-align: left; font-size: .9em; } .lgsteps ol { margin: .4em 0; padding-left: 1.3em; } .lgsteps li { margin: .25em 0; } .lgsteps small { color: var(--dim); }
+.lgbtn { display: flex; align-items: center; gap: .7em; text-align: left; width: 100%; min-height: 3.3em; padding: .6em 1em; border-radius: 16px; font-size: 1em; }
+.lgbtn > span { display: flex; flex-direction: column; flex: 1; min-width: 0; } .lgbtn small { font-size: .75em; opacity: .75; font-weight: 400; }
+.lgbtn.hidden { display: none; }
+.lgnew { border: 1.5px solid #22c55e; background: color-mix(in srgb, #22c55e 14%, var(--side)); }
+.lgmore { display: flex; flex-direction: column; gap: .5em; }
+.lgbtn.flat { background: transparent; border: 1px solid var(--border); }
+.lgsmall { font-size: .8em; color: var(--dim); background: none; border: none; }
+.lgmode { background: var(--side); border: 1.5px solid var(--acc); border-radius: 18px; padding: .9em 1em; display: flex; align-items: center; gap: .7em; text-align: left; font-size: 1.05em; }
+.lgmode.hidden { display: none; } .lgmode span { display: flex; flex-direction: column; }
+.lgmode small { color: var(--dim); font-size: .8em; }
+@media (min-width: 761px) { .lgqr { flex-direction: row; align-items: center; text-align: left; } .lgqr #qr { width: 240px; height: 240px; flex: none; } #login .card.lg { width: min(680px, 100%); } }
+@media (max-height: 640px) and (orientation: landscape) { .lgqr #qr { width: 200px; height: 200px; } .lghead .lgicon { display: none; } }
+/* окна: мягче и крупнее; на телефоне — выезжают снизу, кнопки на всю ширину, под пальцы */
+.box { border-radius: 22px; box-shadow: 0 18px 60px #0009; padding: 1.1em 1.2em max(1.1em, env(safe-area-inset-bottom)); }
+.box .btns button { min-height: 2.8em; min-width: 6.5em; border-radius: 14px; }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 30%, transparent); }
+input.bigin { font-size: 1.15em; padding: .75em .9em; border-radius: 14px; }
+input.bigin.code { text-align: center; letter-spacing: .45em; font-size: 1.5em; font-variant-numeric: tabular-nums; }
+.stepill { display: inline-block; font-size: .75em; color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent); border-radius: 99px; padding: .2em .8em; margin-bottom: .6em; font-weight: 600; }
+.box a { color: var(--acc); }
+.suava { display: flex; gap: .8em; align-items: center; margin-bottom: .3em; }
+#suav { width: 3.4em; height: 3.4em; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 1.1em; font-weight: 700; color: #fff; background: var(--hover); }
+@media (prefers-reduced-motion: no-preference) { .modal .box { animation: boxin .18s ease-out; } @keyframes boxin { from { transform: translateY(12px) scale(.98); opacity: 0; } } }
+@media (max-width: 560px) {
+  /* по центру, а не снизу: на iPhone выезжающая клавиатура не закрывает поле и кнопки */
+  .modal { padding: .6em; } .box { max-height: 88dvh; }
+  .box .btns button { flex: 1; }
+}
 .logo { font-size: 2em; font-weight: 800; color: var(--acc); }
 input[type=range] { padding: 0; }
 @media (max-width: 760px) {
@@ -383,6 +429,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.25.1"></script>
+<script type="module" src="app.js?v=5.26.0"></script>
 </body>
 </html>
