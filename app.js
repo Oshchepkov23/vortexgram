@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.26.2";
-import * as P from "./privacy.js?v=5.26.2";
-import { THEMES, applyTheme } from "./themes.js?v=5.26.2";
+import * as V from "./voice.js?v=5.27.0";
+import * as P from "./privacy.js?v=5.27.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.27.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.26.2";
+const TG_URL = "./vendor/telegram.js?v=5.27.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.26.2";
+const APP_VERSION = "5.27.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -267,7 +267,7 @@ const SUSPICIOUS = /(подарок|выиграл|бесплатн\w* (прем
 // Без пароля, кода или биометрии данные не расшифровать: ни переустановка, ни сервисный центр, ни ИИ не помогут.
 var VK = null; // ключ сейфа в памяти, пока приложение разблокировано
 var VAULT_KEY = "vg-vault";
-var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey", "realSession", "testSession"];
+var SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey", "realSession", "testSession", "recEmail"];
 function vaultMeta() { try { return JSON.parse(localStorage.getItem("vg-vault") || "null"); } catch { return null; } }
 function vaultSet(m) { localStorage.setItem("vg-vault", JSON.stringify(m)); }
 const te = new TextEncoder(), td = new TextDecoder();
@@ -332,7 +332,7 @@ async function loadSecrets() {
 }
 function plainCopy() { // то, что можно хранить открыто
   if (!vaultMeta()) return S;
-  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey", "realSession", "testSession"];
+  const SECRET_FIELDS = ["session", "apiHash", "anthropicKey", "aiKey", "pushKey", "realSession", "testSession", "recEmail"];
   const c = { ...S, accounts: S.accounts.map((a) => ({ ...a, session: "" })) };
   for (const f of SECRET_FIELDS) delete c[f];
   return c;
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.26.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.27.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1430,6 +1430,31 @@ async function enablePush(fromTap = false) {
 // и сразу шлёт push на iPad своим VAPID-ключом. Подписка iPad и список скрытых чатов передаются ему
 // через «Избранное» сообщением #vgpushcfg, зашифрованным AES-256-GCM (ключ знают только VortexGram и сервер).
 const PUSH_REPO = "https://github.com/Oshchepkov23/vortexgram";
+// у каждого человека — СВОЙ сервер в СВОЁМ GitHub (копия-fork). Так сессия Telegram никогда не попадает к чужому
+// человеку (даже к автору VortexGram): секрет VG_PUSH видит только владелец своего репозитория.
+const pushRepo = () => S.pushRepo || PUSH_REPO;
+async function pushRepoWizard() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap">Уведомления приходят через бесплатный сервер на GitHub. У каждого он <b>свой</b> — в его собственном GitHub, чтобы доступ к твоему Telegram не был ни у кого, даже у автора VortexGram.
+
+Нет GitHub? Зарегистрируйся бесплатно на github.com (почта + пароль), потом вернись сюда.</div>
+    <input id="ghu" placeholder="Твой логин на GitHub" autocomplete="username" autocapitalize="off" spellcheck="false" class="bigin" style="margin-top:.6em" value="${esc((S.pushRepo || "").split("/")[3] || "")}">`;
+  if (!(await modal("🚀 Твой GitHub", d, [["Отмена", false], ["Дальше", true]]))) return false;
+  const u = d.querySelector("#ghu").value.trim().replace(/^@/, "").replace(/^https?:\/\/github\.com\//i, "").split("/")[0];
+  if (!/^[A-Za-z0-9-]{1,39}$/.test(u)) { await info("🚀 GitHub", "Логин GitHub — только латинские буквы, цифры и дефис."); return false; }
+  if (u.toLowerCase() === "oshchepkov23") { S.pushRepo = PUSH_REPO; save(); return true; }
+  const f = document.createElement("div");
+  f.innerHTML = `<div class="hint" style="white-space:pre-wrap">Сделай свою копию сервера (один раз, 1 минута):
+
+1) Нажми «🍴 Сделать копию» → войди в GitHub как <b>${esc(u)}</b> → зелёная кнопка <b>Create fork</b>.
+2) В своей копии открой вкладку <b>Actions</b> и нажми зелёную кнопку <b>I understand my workflows, go ahead and enable them</b>.
+3) Вернись сюда и нажми «Готово».</div>
+    <button id="ghfork" style="margin-top:.6em">🍴 Сделать копию</button> <button id="ghact" class="flat">⚙️ Открыть Actions</button>`;
+  f.querySelector("#ghfork").onclick = () => window.open(PUSH_REPO + "/fork", "_blank");
+  f.querySelector("#ghact").onclick = () => window.open(`https://github.com/${u}/vortexgram/actions`, "_blank");
+  if (!(await modal("🍴 Копия сервера", f, [["Отмена", false], ["Готово", true]]))) return false;
+  S.pushRepo = `https://github.com/${u}/vortexgram`; save(); return true;
+}
 async function pushCfgSync(sub, force = false) {
   if (!S.pushKey || !client || isBot) return;
   const j = sub.toJSON();
@@ -1448,6 +1473,7 @@ async function pushServerSetup() {
   if (isBot || !client) return;
   if (S.pushKey && !(await modal("🚀 Push-сервер уже настроен", "Настроить заново? Старый ключ перестанет работать — его нужно будет заменить в GitHub.", [["Нет", false], ["Настроить заново", true]]))) return;
   if (!(await modal("🚀 Свой push-сервер", "Уведомления будут приходить через твой бесплатный сервер на GitHub — надёжно, даже когда iPad заблокирован, параллельно с официальным Telegram.\n\nСейчас:\n1) создам отдельную сессию «VortexGram Push-сервер» (без кодов — подтвержу сам);\n2) дам ключ — его нужно один раз вставить в GitHub (покажу куда).\n\nСессию всегда можно отключить: Настройки Telegram → Устройства.", [["Отмена", false], ["Начать", true]]))) return;
+  if (!(await pushRepoWizard())) return;
   toast("Создаю сессию для push-сервера…", 8000);
   const { TelegramClient, sessions, extensions, Api } = TG;
   const opts = { connectionRetries: 5, useWSS: true, deviceModel: "VortexGram Push-сервер", systemVersion: "Linux", appVersion: "1.0", langCode: "ru", systemLangCode: "ru" };
@@ -1475,15 +1501,17 @@ async function pushServerSetup() {
   d.innerHTML = `<div class="hint" style="white-space:pre-wrap">Осталось один раз вставить ключ в GitHub (в настройки репозитория VortexGram):
 
 1) Нажми «📋 Скопировать ключ».
-2) Нажми «🌐 Открыть GitHub» и войди в аккаунт <b>Oshchepkov23</b>.
+2) Нажми «🌐 Открыть GitHub» и войди в аккаунт <b>${esc(pushRepo().split("/")[3])}</b>.
 3) В поле <b>Name</b> впиши: <b>VG_PUSH</b>
 4) В поле <b>Secret</b> вставь ключ → «Add secret».
-5) Вернись сюда и нажми «🔔 Подключить уведомления».
+5) Открой «▶️ Запустить сервер» → <b>Run workflow</b> → зелёная <b>Run workflow</b> (первый запуск, дальше сам).
+6) Вернись сюда и нажми «🔔 Подключить уведомления».
 
 ⚠️ Ключ = доступ к твоему Telegram. Никому его не отправляй и никуда, кроме этого поля GitHub, не вставляй.</div>
-    <div style="display:flex;gap:.5em;flex-wrap:wrap;margin-top:.6em"><button id="pcopy">📋 Скопировать ключ</button><button id="pgh">🌐 Открыть GitHub</button></div>`;
+    <div style="display:flex;gap:.5em;flex-wrap:wrap;margin-top:.6em"><button id="pcopy">📋 Скопировать ключ</button><button id="pgh">🌐 Открыть GitHub</button><button id="prun">▶️ Запустить сервер</button></div>`;
   d.querySelector("#pcopy").onclick = async (e) => { try { await navigator.clipboard.writeText(blob); e.target.textContent = "✅ Скопировано"; } catch { await ask("Ключ", "Выдели и скопируй вручную:", { value: blob, multiline: true }); } };
-  d.querySelector("#pgh").onclick = () => window.open(PUSH_REPO + "/settings/secrets/actions/new", "_blank");
+  d.querySelector("#pgh").onclick = () => window.open(pushRepo() + "/settings/secrets/actions/new", "_blank");
+  d.querySelector("#prun").onclick = () => window.open(pushRepo() + "/actions/workflows/push.yml", "_blank");
   await modal("🚀 Push-сервер: последний шаг", d, [["🔔 Подключить уведомления", true]]);
   const ok = await enablePush(true);
   if (ok) info("🚀 Готово", "Сервер запустится в течение 20 минут (GitHub запускает его по расписанию) и дальше работает сам, круглосуточно.\n\nПроверка: ☰ → Настройки → «🧪 Проверить уведомления» — придёт «✅ Push-сервер работает».");
@@ -1566,7 +1594,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.26.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.27.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1595,7 +1623,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.26.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.27.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1604,7 +1632,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.26.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.27.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1738,7 +1766,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.26.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.27.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2604,8 +2632,8 @@ async function keyFromPass(pass, salt) {
 async function backupKeyDialog() {
   if (isBot || !S.session) return info("🔑 Резервный ключ", "Сначала войди в свой аккаунт.");
   if (!(await modal("🔑 Резервный ключ входа", "Это зашифрованная копия твоего входа. Если VortexGram когда-нибудь «вылетит» из аккаунта, удалится или ты поставишь его на новый iPad — войдёшь этим ключом за 10 секунд: без кода из Telegram и без облачного пароля.\n\n⚠️ Ключ + кодовое слово = доступ к твоему Telegram. Храни ключ (файл) и кодовое слово ОТДЕЛЬНО, никому не давай.\n\n⚠️ Открывай ключ, только когда на старом устройстве VortexGram уже не работает (потерян, удалён, вылетел из аккаунта). Если один и тот же вход работает на двух устройствах сразу, Telegram может выкинуть оба.\n\nКлюч перестанет работать, если завершить сеанс «VortexGram Web» в Telegram → Устройства.", [["Отмена", false], ["Создать", true]]))) return;
-  const p1 = await ask("Кодовое слово", "Придумай кодовое слово для ключа (минимум 8 символов). Его можно записать на листочек — но храни отдельно от ключа.", { password: true });
-  if (!p1) return; if (p1.length < 8) return info("Кодовое слово", "Нужно минимум 8 символов.");
+  const p1 = await ask("Кодовое слово", "Придумай кодовое слово для ключа (минимум 10 символов, буквы и цифры). Его можно записать на листочек — но храни отдельно от ключа.", { password: true });
+  if (!p1) return; const wk = codeWordWeak(p1); if (wk) return info("Кодовое слово", "Кодовое слово слабое: " + wk + ".\n\nПример сильного: «Кот-Барсик-2019-Киев». Без него ключ не открыть, поэтому оно должно быть надёжным.");
   const p2 = await ask("Ещё раз", "Повтори кодовое слово:", { password: true });
   if (p1 !== p2) return info("Кодовое слово", "Не совпало — попробуй ещё раз.");
   toast("Шифрую…", 3000);
@@ -2615,7 +2643,7 @@ async function backupKeyDialog() {
   const text = "VGKEY1." + b64u(salt) + "." + body;
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint">Сохрани ключ одним из способов (лучше двумя):</div>
-    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin:.5em 0"><button id="bkfile">💾 Сохранить файлом</button><button id="bkcopy">📋 Скопировать текстом</button></div>
+    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin:.5em 0"><button id="bkfile">💾 Сохранить файлом</button><button id="bkcopy">📋 Скопировать текстом</button><button id="bkmail">📧 На резервную почту</button></div>
     <div class="hint">• Файл — в «Файлы» → iCloud Drive или на флешку.<br>• Текст — в «Заметки» с паролем или распечатать.<br>• Кодовое слово — отдельно (листочек, «Пароли»).</div>`;
   d.querySelector("#bkfile").onclick = async () => {
     const f = new File([text], "VortexGram-vhod.vgkey", { type: "text/plain" });
@@ -2623,7 +2651,89 @@ async function backupKeyDialog() {
     else { const l = document.createElement("a"); l.href = URL.createObjectURL(f); l.download = f.name; l.click(); }
   };
   d.querySelector("#bkcopy").onclick = async (e) => { try { await navigator.clipboard.writeText(text); e.target.textContent = "✅ Скопировано"; } catch { await ask("Ключ", "Выдели и скопируй:", { value: text, multiline: true }); } };
+  d.querySelector("#bkmail").onclick = () => mailKey(text, p1);
+  S.bkAt = Date.now(); save();
   await modal("🔑 Ключ создан", d, [["Готово", true]]);
+}
+// ---------- 🛡 защита аккаунта: облачный пароль + резервная почта + резервный ключ ----------
+// Что уходит на почту: ТОЛЬКО зашифрованный ключ (без кодового слова он — случайные буквы) и коды Telegram для
+// восстановления облачного пароля. Никогда: кодовое слово, облачный пароль, коды входа, сессия в открытом виде.
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
+const maskEmail = (e) => { const [a, b] = String(e).split("@"); return b ? a.slice(0, 2) + "•••@" + b : ""; };
+function codeWordWeak(w, email = "") { // сильное кодовое слово — главное, что защищает ключ, если почту взломают
+  if (w.length < 10) return "минимум 10 символов";
+  if (!/[a-zа-яёіїєґ]/i.test(w) || !/\d/.test(w)) return "нужны и буквы, и цифры";
+  if (/^(.)\1+$/.test(w) || /0123|1234|2345|3456|4567|5678|6789|qwerty|йцукен|password|пароль/i.test(w)) return "слишком простое (подряд идущие цифры или буквы)";
+  const loc = email.split("@")[0].toLowerCase(); if (loc.length > 3 && w.toLowerCase().includes(loc)) return "не используй в нём адрес почты";
+  return "";
+}
+async function mailKey(text, word = "") {
+  let to = S.recEmail || "";
+  if (!to) { to = ((await ask("📧 Резервная почта", "На какую почту отправить зашифрованную копию ключа? Лучше — твоя личная почта с паролем и двухфакторной защитой.", { value: "" })) || "").trim(); if (!to) return; }
+  if (!EMAIL_RE.test(to)) return info("📧 Почта", "Похоже, адрес с ошибкой. Пример: name@gmail.com");
+  const weak = word ? codeWordWeak(word, to) : "";
+  if (weak && !(await modal("⚠️ Кодовое слово слабое", "Ключ на почте защищает только кодовое слово, а оно " + weak + ".\n\nЕсли почту взломают, слабое слово могут подобрать. Лучше создай ключ заново с более сильным словом.", [["Отмена", false], ["Всё равно отправить", true]]))) return;
+  S.recEmail = to; save();
+  const body = "Резервная копия входа VortexGram (зашифрована).\n\nБез кодового слова она бесполезна: это не пароль и не код — открыть её можно только в VortexGram → «🔑 Войти резервным ключом» + кодовое слово.\n\n⚠️ НИКОГДА не пиши кодовое слово в письмах, сообщениях и заметках рядом с этим ключом.\n\n" + text + "\n";
+  const a = document.createElement("a"); // ссылкой, а не location.href — страница приложения не перезагружается
+  a.href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent("VortexGram — резервная копия (зашифрована)") + "&body=" + encodeURIComponent(body);
+  a.click();
+  toast("📧 Откроется Почта — нажми «Отправить» самому себе", 5000);
+}
+async function setRecoveryEmail() {
+  const pw = await client.invoke(new TG.Api.account.GetPassword());
+  const email = ((await ask("📧 Резервная почта", "Почта для восстановления облачного пароля Telegram. Telegram пришлёт на неё код подтверждения.\n\nСовет: возьми почту, где включена своя двухфакторная защита.", { value: S.recEmail || "" })) || "").trim().toLowerCase();
+  if (!email) return; if (!EMAIL_RE.test(email)) return info("📧 Почта", "Похоже, адрес с ошибкой. Пример: name@gmail.com");
+  let cur = "", hint = pw.hint || "";
+  if (pw.hasPassword) {
+    cur = pwFixed((await ask("🔐 Облачный пароль", "Подтверди, что это ты: введи облачный пароль Telegram (двухэтапная проверка)." + (hint ? "\n💡 Подсказка: " + hint : ""), { password: true })) || "");
+    if (!cur) return;
+    try { toast("Проверяю пароль…", 3000); await client.updateTwoFaSettings({ isCheckPassword: true, currentPassword: cur }); }
+    catch (e) { return info("🔐 Пароль", /PASSWORD_HASH_INVALID/.test(e.message) ? "Пароль неверный. Проверь раскладку и большие/маленькие буквы." : pwErrText(String(e.message || e))); }
+  } else {
+    if (!(await modal("🔐 Сначала облачный пароль", "Резервная почта в Telegram работает вместе с облачным паролем (двухэтапной проверкой): даже если кто-то узнает код из SMS, без этого пароля в аккаунт не войти.\n\nПридумаем его сейчас?", [["Отмена", false], ["Придумать", true]]))) return;
+    const a = (await ask("🔐 Новый облачный пароль", "Придумай пароль (минимум 8 символов). Его НЕ пришлют на почту — запомни или запиши на листочек.", { password: true })) || "";
+    if (a.length < 8) return info("🔐 Пароль", "Нужно минимум 8 символов.");
+    if (a !== ((await ask("🔐 Ещё раз", "Повтори пароль:", { password: true })) || "")) return info("🔐 Пароль", "Не совпало — попробуй ещё раз.");
+    hint = ((await ask("💡 Подсказка", "Подсказка к паролю (видна при входе — не пиши сам пароль). Можно оставить пустой.")) || "").slice(0, 60);
+    if (hint && a.toLowerCase().includes(hint.toLowerCase())) hint = "";
+    cur = a;
+  }
+  try {
+    toast("Сохраняю…", 4000);
+    await client.updateTwoFaSettings({
+      currentPassword: pw.hasPassword ? cur : undefined, newPassword: cur, hint, email,
+      emailCodeCallback: async (len) => ((await ask("📧 Код с почты", `Telegram отправил код на ${email}.\nВведи его (${len || 6} цифр). Нет письма — проверь «Спам».`, { kind: "code" })) || "").replace(/\D/g, ""),
+      onEmailCodeError: (e) => { if (/Code is empty/.test(e.message)) throw e; toast("Код не подошёл — попробуй ещё раз", 3000); },
+    });
+    S.recEmail = email; save();
+    await info("✅ Резервная почта подключена", `Почта ${maskEmail(email)} подтверждена.\n\nЕсли забудешь облачный пароль — на неё придёт код восстановления.`);
+  } catch (e) {
+    if (/Code is empty/.test(e.message)) { S.recEmail = email; save(); return info("📧 Почта не подтверждена", "Код не введён. Telegram ждёт подтверждения — зайди сюда снова и нажми «Подключить почту»."); }
+    info("Не получилось", pwErrText(String(e.message || e)));
+  }
+}
+async function securityCenter() {
+  if (isBot || !client || S.testEnv) return info("🛡 Защита аккаунта", "Доступно только в своём обычном аккаунте.");
+  toast("Проверяю защиту…", 2000);
+  const pw = await (async () => client.invoke(new TG.Api.account.GetPassword()))().catch(() => null);
+  const row = (ok, t, sub) => `<div class="secrow ${ok === true ? "ok" : ok === false ? "bad" : "wait"}"><b>${ok === true ? "✅" : ok === false ? "⚠️" : "⏳"} ${t}</b><small>${sub}</small></div>`;
+  const d = document.createElement("div");
+  d.innerHTML = (pw ? row(pw.hasPassword, "Облачный пароль", pw.hasPassword ? "Включён — без него в аккаунт не войти даже с кодом из SMS" : "Не включён — кто узнает код из SMS, тот войдёт")
+    + row(pw.hasRecovery ? true : pw.emailUnconfirmedPattern ? null : false, "Резервная почта Telegram", pw.hasRecovery ? "Подключена" + (S.recEmail ? ": " + maskEmail(S.recEmail) : "") + " — восстановит забытый облачный пароль" : pw.emailUnconfirmedPattern ? "Ждёт кода подтверждения (" + esc(pw.emailUnconfirmedPattern) + ")" : "Нет — забудешь облачный пароль, восстановить будет нечем")
+    : '<div class="hint">Не удалось получить данные от Telegram — проверь интернет.</div>')
+    + row(!!S.bkAt, "Резервный ключ + кодовое слово", S.bkAt ? "Создан " + new Date(S.bkAt).toLocaleDateString("ru") + " — вход без кодов и паролей" : "Не создан — при потере устройства придётся входить заново")
+    + `<div style="display:flex;flex-direction:column;gap:.5em;margin-top:.8em">
+      <button id="scmail" class="lgbtn">📧<span>${pw?.hasRecovery ? "Сменить" : "Подключить"} резервную почту<small>${pw?.hasPassword ? "Нужен облачный пароль" : "Заодно включим облачный пароль"}</small></span></button>
+      <button id="sckey" class="lgbtn">🔑<span>${S.bkAt ? "Создать новый" : "Создать"} резервный ключ<small>Можно отправить себе на почту — зашифрованным</small></span></button></div>
+    <details style="margin-top:.8em"><summary>🔒 Почему это нельзя перехватить</summary><div class="hint" style="white-space:pre-wrap;margin-top:.4em">• На почту уходят только: зашифрованный ключ и коды Telegram для восстановления пароля.
+• Кодовое слово, облачный пароль, коды входа и сам вход в открытом виде никуда не отправляются — ни на почту, ни на сервер, ни автору VortexGram.
+• Ключ зашифрован AES-256 с 600 000 раундами защиты от подбора. Без кодового слова (10+ символов, буквы и цифры) его не открыть.
+• Взломали почту? Там лежит только шифр — без кодового слова он бесполезен. А сбросить облачный пароль через почту можно только вместе с кодом входа, который приходит в Telegram/по SMS.
+• Слабое место одно: почта + SIM-карта вместе. Поэтому поставь на почту свой пароль и двухфакторную защиту.</div></details>`;
+  d.querySelector("#scmail").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); setRecoveryEmail().then(() => securityCenter()); };
+  d.querySelector("#sckey").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); backupKeyDialog().then(() => securityCenter()); };
+  await modal("🛡 Защита аккаунта", d, [["Закрыть", null]]);
 }
 async function loginWithBackupKey() {
   const d = document.createElement("div");
@@ -2698,7 +2808,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.26.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.27.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3011,7 +3121,7 @@ function bindUI() {
     ["📋 Журнал последнего звонка", showCallLog],
     ["👥 Аккаунты и боты", settingsDialog],
     ["🔗 Ссылка для друга", inviteDialog],
-    ["🔑 Резервный ключ входа", backupKeyDialog],
+    ["🛡 Защита аккаунта", securityCenter],
     ["🔐 Заблокировать сейчас", lockNow],
     ["⬆️ Обновления", () => { if (!devMenuTap()) checkUpdates(true); }],
     ...(S.dev ? [["🛠 Разработчик", devDialog]] : []),
@@ -3117,7 +3227,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.26.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.27.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3185,7 +3295,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.26.2");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.27.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3202,7 +3312,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.26.2");
+  VLmod = VLmod || await import("./voicelab.js?v=5.27.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3214,7 +3324,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.26.2");
+  RXmod = RXmod || await import("./relax.js?v=5.27.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
