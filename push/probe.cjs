@@ -39,9 +39,8 @@ http.createServer((req, res) => {
     cf.stdout.on("data", on); cf.stderr.on("data", on);
   });
   log("туннель готов"); await sleep(8000);
-  const ss = new StringSession(C.session); ss.setDC(ss.dcId, DC_IP[ss.dcId] || DC_IP[2], 443);
-  const sv = ss.save();
-  const mk = () => { const s2 = new StringSession(sv); return new TelegramClient(s2, Number(C.apiId), C.apiHash, { connectionRetries: 5, deviceModel: "VortexGram Push-сервер", systemVersion: "Linux", appVersion: "1.0" }); };
+  // как в listener.cjs: каждый раз свежая сессия из секрета + адрес дата-центра (save() после setDC теряет ключ)
+  const mk = () => { const s2 = new StringSession(C.session); s2.setDC(s2.dcId, DC_IP[s2.dcId] || DC_IP[2], 443); return new TelegramClient(s2, Number(C.apiId), C.apiHash, { connectionRetries: 5, deviceModel: "VortexGram Push-сервер", systemVersion: "Linux", appVersion: "1.0" }); };
   let c = mk(); c.setLogLevel("error"); await c.connect();
   const token = JSON.stringify({ endpoint: url + "/tg/probe", keys: { p256dh: ecdh.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } });
   const r = await c.invoke(new Api.account.RegisterDevice({ tokenType: 10, token, appSandbox: false, secret: Buffer.alloc(0), otherUids: [], noMuted: false }));
