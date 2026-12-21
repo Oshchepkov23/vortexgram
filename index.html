@@ -344,6 +344,20 @@ input.bigin { font-size: 1.15em; padding: .75em .9em; border-radius: 14px; }
 input.bigin.code { text-align: center; letter-spacing: .45em; font-size: 1.5em; font-variant-numeric: tabular-nums; }
 .stepill { display: inline-block; font-size: .75em; color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent); border-radius: 99px; padding: .2em .8em; margin-bottom: .6em; font-weight: 600; }
 .box a { color: var(--acc); }
+/* меню сообщения как в Telegram */
+.msheet { position: fixed; inset: 0; z-index: 46; background: #0007; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: flex-end; justify-content: center; padding: .8em .8em max(.8em, env(safe-area-inset-bottom)); }
+.mscard { width: min(26em, 100%); display: flex; flex-direction: column; gap: .5em; max-height: 90dvh; }
+@media (prefers-reduced-motion: no-preference) { .mscard { animation: boxin .16s ease-out; } }
+.msrx { display: flex; justify-content: space-between; background: var(--side); border: 1px solid var(--border); border-radius: 99px; padding: .3em .5em; }
+.msrx button { background: none; border: none; font-size: 1.55em; padding: .15em .2em; border-radius: 50%; min-width: 0; } .msrx button:active { transform: scale(1.3); }
+.msprev { background: var(--side); border: 1px solid var(--border); border-radius: 16px; padding: .6em .9em; font-size: .92em; max-height: 6em; overflow: hidden; white-space: pre-wrap; color: var(--dim); }
+.msitems { background: var(--side); border: 1px solid var(--border); border-radius: 18px; overflow-y: auto; display: flex; flex-direction: column; padding: .25em; }
+.msitems button { display: flex; align-items: center; gap: .8em; text-align: left; background: none; border: none; padding: .75em .9em; border-radius: 12px; font-size: 1.02em; min-height: 2.9em; }
+.msitems button span { width: 1.4em; text-align: center; } .msitems button:hover { background: var(--sel); } .msitems button.danger { color: #ef4444; }
+@media (min-width: 701px) { .msheet { align-items: flex-start; justify-content: flex-start; background: #0004; } .mscard { width: 21em; } }
+.rxs { display: flex; flex-wrap: wrap; gap: .3em; margin-top: .35em; } .rx { background: #ffffff1f; border-radius: 99px; padding: .1em .55em; font-size: .85em; } .rx.my { background: color-mix(in srgb, var(--acc) 45%, transparent); }
+.fwl { display: flex; flex-direction: column; gap: .2em; max-height: 50dvh; overflow-y: auto; } .fwi { display: flex; align-items: center; gap: .7em; text-align: left; padding: .5em .6em; border-radius: 12px; }
+.fwi .ava { width: 2.3em; height: 2.3em; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: .85em; flex: none; }
 .secrow { display: flex; flex-direction: column; gap: .15em; padding: .7em .9em; border-radius: 14px; margin-bottom: .45em; background: var(--side); border: 1px solid var(--border); text-align: left; }
 .secrow.ok { border-color: #22c55e; } .secrow.bad { border-color: #f59e0b; } .secrow small { color: var(--dim); font-size: .82em; }
 .suava { display: flex; gap: .8em; align-items: center; margin-bottom: .3em; }
@@ -431,6 +445,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.27.0"></script>
+<script type="module" src="app.js?v=5.28.0"></script>
 </body>
 </html>
