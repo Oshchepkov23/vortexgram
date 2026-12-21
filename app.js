@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.28.0";
-import * as P from "./privacy.js?v=5.28.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.28.0";
+import * as V from "./voice.js?v=5.29.0";
+import * as P from "./privacy.js?v=5.29.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.29.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.28.0";
+const TG_URL = "./vendor/telegram.js?v=5.29.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.28.0";
+const APP_VERSION = "5.29.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.28.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.29.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -841,7 +841,7 @@ async function bubble(c, m, rec) {
   const row = document.createElement("div"); row.className = "row" + (out ? " out" : ""); row.dataset.id = m ? m.id : rec.id;
   const b = document.createElement("div"); b.className = "bub" + (rec?.deleted ? " deleted" : "");
   let html = "";
-  if (!out && !c.isUser) html += `<div class="from">${esc(m ? await senderName(m) : rec.from)}</div>`;
+  if (!out && !c.isUser) html += `<div class="from"${m?.senderId ? ' role="button" tabindex="0" data-prof' : ""}>${esc(m ? await senderName(m) : rec.from)}</div>`;
   if (m?.replyTo?.replyToMsgId) { const q = await dbGet(m.peerId?.className === "PeerChannel" ? `c:${m.peerId.channelId}:${m.replyTo.replyToMsgId}` : `p:${m.replyTo.replyToMsgId}`); html += `<div class="quote">${esc(q ? (q.text || KIND_LABEL[q.kind] || "") : "ответ на сообщение").slice(0, 90)}</div>`; }
   for (const e of rec?.edits || []) html += `<div class="was">было: ${esc(e)}</div>`;
   const rich = m && RICH.has(kind);
@@ -861,6 +861,8 @@ async function bubble(c, m, rec) {
   if (vp) bindVoice(c, m, b);
   if (rich) { if (kind === "sticker" || (kind === "dice" && !text)) { b.classList.add("stk"); row.classList.add("stkrow"); } renderRich(c, m, kind, b.querySelector(".media.rich"), b).catch((e) => console.warn("media", e)); }
   onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
+  const pf = b.querySelector("[data-prof]");
+  if (pf) pf.onclick = (e) => { e.stopPropagation(); (async () => profileOpen(m.sender || (await m.getSender())))().catch((er) => toast("Не получилось открыть профиль: " + er.message)); };
   row.append(b); return row;
 }
 
@@ -948,6 +950,81 @@ async function openMedia(m, kind, b, btn, auto = false) {
   } catch (e) { if (btn) btn.textContent = "Ошибка"; console.error(e); }
 }
 
+// ---------- 👤 страничка профиля, как в Telegram: нажми на имя или аватар ----------
+function lastSeen(u) {
+  const st = u?.status?.className || "";
+  if (u?.bot) return "бот"; if (u?.id && String(u.id) === "777000") return "служебные уведомления";
+  if (st === "UserStatusOnline") return "в сети";
+  if (st === "UserStatusOffline" && u.status.wasOnline) { const d = new Date(u.status.wasOnline * 1000), now = new Date(); const t = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" }); return "был(а) " + (d.toDateString() === now.toDateString() ? "сегодня в " + t : d.toLocaleDateString("ru", { day: "numeric", month: "long" }) + " в " + t); }
+  if (st === "UserStatusRecently") return "был(а) недавно"; if (st === "UserStatusLastWeek") return "был(а) на этой неделе"; if (st === "UserStatusLastMonth") return "был(а) в этом месяце";
+  return "был(а) давно";
+}
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return n + " " + (m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c); };
+async function profileOpen(ent) {
+  if (!ent) return; if (isBot) return info("👤 Профиль", "В режиме бота профиль недоступен.");
+  document.querySelectorAll("#profile").forEach((e) => e.remove());
+  const isU = ent.className === "User", isCh = ent.className === "Channel", group = !isU && !(isCh && !ent.megagroup) ? true : false;
+  const title = isU ? ([ent.firstName, ent.lastName].filter(Boolean).join(" ") || ent.username || "Без имени") : ent.title || "Без названия";
+  const uname = ent.username || ent.usernames?.find((x) => x.active)?.username || "";
+  const P = document.createElement("div"); P.id = "profile"; P.setAttribute("role", "dialog"); P.setAttribute("aria-label", "Профиль " + title);
+  P.innerHTML = `<div class="pfcard"><div class="pftop"><button class="flat" id="pfback" aria-label="Назад">←</button><span>${isU ? (ent.bot ? "Бот" : "Профиль") : group ? "Группа" : "Канал"}</span><span></span></div>
+    <div class="pfhead"><div class="pfava" id="pfava"></div><div class="pfname">${esc(title)}${ent.verified ? " ☑️" : ""}${ent.premium ? " ⭐" : ""}</div><div class="pfst" id="pfst">${isU ? esc(lastSeen(ent)) : "загрузка…"}</div></div>
+    <div class="pfacts" id="pfacts"></div><div class="pfrows" id="pfrows"><div class="hint" style="padding:1em">Загружаю…</div></div><div class="pfrows pfbottom" id="pfbot"></div></div>`;
+  document.body.append(P);
+  const close = () => P.remove();
+  P.querySelector("#pfback").onclick = close; P.onclick = (e) => { if (e.target === P) close(); };
+  addEventListener("keydown", function k(e) { if (e.key === "Escape") { close(); removeEventListener("keydown", k); } });
+  const av = P.querySelector("#pfava"); avaEl(av, title, String(ent.id));
+  client.downloadProfilePhoto(ent, { isBig: true }).then((b) => { if (b?.length) { const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); avaEl(av, title, String(ent.id), u); av.onclick = () => window.open(u, "_blank"); } }).catch(() => {});
+  const chatOf = () => [...chats.values()].find((x) => x.entity && String(x.entity.id) === String(ent.id)) || { key: String(isU ? ent.id : isCh ? "-100" + ent.id : "-" + ent.id), title, entity: ent, isUser: isU, unread: 0 };
+  // полная информация с сервера
+  let full = null;
+  try {
+    if (isU) full = (await client.invoke(new TG.Api.users.GetFullUser({ id: ent }))).fullUser;
+    else if (isCh) full = (await client.invoke(new TG.Api.channels.GetFullChannel({ channel: ent }))).fullChat;
+    else full = (await client.invoke(new TG.Api.messages.GetFullChat({ chatId: ent.id }))).fullChat;
+  } catch { /* нет доступа — покажу то, что есть */ }
+  if (!document.body.contains(P)) return;
+  const muted = (full?.notifySettings?.muteUntil || 0) > Date.now() / 1000;
+  if (!isU) { const n = full?.participantsCount ?? ent.participantsCount ?? full?.participants?.participants?.length; P.querySelector("#pfst").textContent = n != null ? plural(n, group ? "участник" : "подписчик", group ? "участника" : "подписчика", group ? "участников" : "подписчиков") + (full?.onlineCount ? `, ${full.onlineCount} в сети` : "") : ""; }
+  // кнопки, как в Telegram
+  const acts = [
+    ["💬", "Написать", () => { close(); openChat(chats.get(chatOf().key) || chatOf()); }],
+    isU && !ent.bot && !ent.self && ["📞", "Звонок", () => { close(); phoneCall(chatOf()); }],
+    isU && !ent.bot && !ent.self && ["📹", "Видео", () => { close(); phoneCall(chatOf(), true); }],
+    !ent.self && ["🔕", muted ? "Включить звук" : "Без звука", async () => {
+      await client.invoke(new TG.Api.account.UpdateNotifySettings({ peer: new TG.Api.InputNotifyPeer({ peer: ent }), settings: new TG.Api.InputPeerNotifySettings({ muteUntil: muted ? 0 : 2147483647 }) }));
+      toast(muted ? "🔔 Звук включён" : "🔕 Без звука"); close(); profileOpen(ent); }],
+    uname && ["🔗", "Поделиться", () => navigator.clipboard.writeText("https://t.me/" + uname).then(() => toast("Ссылка скопирована"))],
+  ].filter(Boolean);
+  const A = P.querySelector("#pfacts"); A.innerHTML = acts.map((a, i) => `<button data-a="${i}"><span>${a[0]}</span>${esc(a[1])}</button>`).join("");
+  A.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => Promise.resolve(acts[+b.dataset.a][2]()).catch((e) => toast("Не получилось: " + (e.errorMessage || e.message)))));
+  // строки с информацией (нажми — скопируется)
+  const bd = full?.birthday; const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  const rows = [
+    isU && ent.phone && ["📱", "+" + ent.phone, "Телефон"],
+    uname && ["👤", "@" + uname, "Имя пользователя"],
+    full?.about && ["ℹ️", full.about, isU ? "О себе" : "Описание"],
+    bd && ["🎂", bd.day + " " + MON[bd.month - 1] + (bd.year ? " " + bd.year : ""), "День рождения"],
+    !isU && !uname && full?.exportedInvite?.link && ["🔗", full.exportedInvite.link, "Ссылка-приглашение"],
+    isU && full?.commonChatsCount && ["👥", plural(full.commonChatsCount, "общая группа", "общие группы", "общих групп"), "С тобой"],
+    ent.id != null && ["🆔", String(ent.id), "ID"],
+  ].filter(Boolean);
+  const R = P.querySelector("#pfrows"); // нажатие на строку — копирует
+  R.innerHTML = rows.map((r, i) => `<button class="pfrow" data-r="${i}"><span>${r[0]}</span><div><div class="pfv">${esc(r[1])}</div><small>${esc(r[2])}</small></div></button>`).join("");
+  R.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(rows[+b.dataset.r][1]).then(() => toast("Скопировано"))));
+  // опасное — отдельно, внизу
+  const B = P.querySelector("#pfbot");
+  if (isU && !ent.self) {
+    const blocked = !!full?.blocked;
+    B.innerHTML = `<button class="pfrow danger" id="pfblock"><span>${blocked ? "✅" : "🚫"}</span><div class="pfv">${blocked ? "Разблокировать" : "Заблокировать"}</div></button>`;
+    B.querySelector("#pfblock").onclick = async () => {
+      if (!blocked && !(await modal("🚫 Заблокировать?", `${title} не сможет писать тебе и звонить.`, [["Отмена", false], ["Заблокировать", true]]))) return;
+      try { await client.invoke(blocked ? new TG.Api.contacts.Unblock({ id: ent }) : new TG.Api.contacts.Block({ id: ent })); toast(blocked ? "Разблокирован(а)" : "🚫 Заблокирован(а)"); close(); profileOpen(ent); }
+      catch (e) { toast("Не получилось: " + (e.errorMessage || e.message)); }
+    };
+  } else B.remove();
+}
 // ---------- меню сообщения как в Telegram: зажать (или правая кнопка мыши) ----------
 const QUICK_RX = ["👍", "❤️", "🔥", "😂", "😮", "😢", "🙏", "👎"];
 function msgMenu(x, y, c, m, text, rec) {
@@ -1675,7 +1752,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.28.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.29.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1704,7 +1781,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.28.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.29.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1713,7 +1790,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.28.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.29.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -1847,7 +1924,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.28.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.29.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2889,7 +2966,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.28.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.29.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3171,6 +3248,8 @@ function bindUI() {
   $("#input").addEventListener("paste", (e) => { const f = clipFiles(e.clipboardData); if (!f.length || !current) return; e.preventDefault(); pasteDialog(f); });
   $("#mic").onclick = toggleRecord;
   $("#roundbtn").onclick = () => roundRecorder();
+  // нажми на имя/аватар в шапке чата — страничка профиля
+  for (const sel of ["#cava", "#chathead .mid"]) { const el = $(sel); el.style.cursor = "pointer"; el.setAttribute("role", "button"); el.title = "Профиль"; el.onclick = () => current && profileOpen(current.entity).catch((e) => toast("Не получилось открыть профиль: " + e.message)); }
   $("#replyx").onclick = () => { if (editId) $("#input").value = ""; replyTo = null; editId = null; $("#replybar").classList.add("hidden"); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rec) stopRecord(false); });
   $("#callbtn").onclick = () => current?.isUser ? phoneCall(current) : voiceChat(current);
@@ -3309,7 +3388,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.28.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.29.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3377,7 +3456,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.28.0");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.29.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3394,7 +3473,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.28.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.29.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3406,7 +3485,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.28.0");
+  RXmod = RXmod || await import("./relax.js?v=5.29.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

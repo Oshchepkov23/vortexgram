@@ -344,6 +344,22 @@ input.bigin { font-size: 1.15em; padding: .75em .9em; border-radius: 14px; }
 input.bigin.code { text-align: center; letter-spacing: .45em; font-size: 1.5em; font-variant-numeric: tabular-nums; }
 .stepill { display: inline-block; font-size: .75em; color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent); border-radius: 99px; padding: .2em .8em; margin-bottom: .6em; font-weight: 600; }
 .box a { color: var(--acc); }
+/* 👤 страничка профиля */
+#profile { position: fixed; inset: 0; z-index: 44; background: #0008; display: flex; justify-content: center; align-items: stretch; }
+.pfcard { width: min(34em, 100%); background: var(--bg); overflow-y: auto; padding-bottom: max(1.5em, env(safe-area-inset-bottom)); }
+@media (min-width: 701px) { #profile { align-items: center; padding: 1.5em; } .pfcard { border-radius: 22px; max-height: 92dvh; border: 1px solid var(--border); } }
+.pftop { display: flex; align-items: center; justify-content: space-between; padding: max(.6em, env(safe-area-inset-top)) .6em .4em; position: sticky; top: 0; background: var(--bg); z-index: 1; font-weight: 600; }
+.pftop button { font-size: 1.3em; }
+.pfhead { display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .4em 1em 1em; text-align: center; }
+.pfava { width: min(7rem, 32vw); height: min(7rem, 32vw); border-radius: 50%; display: grid; place-items: center; font-size: 1.8rem; font-weight: 700; color: #fff; cursor: zoom-in; }
+.pfname { font-size: 1.45em; font-weight: 700; } .pfst { color: var(--dim); }
+.pfacts { display: flex; gap: .5em; padding: 0 1em 1em; } .pfacts button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .25em; padding: .7em .2em; border-radius: 14px; background: var(--side); border: 1px solid var(--border); font-size: .85em; min-width: 0; }
+.pfacts button span { font-size: 1.4em; }
+.pfrows { margin: 0 1em 1em; background: var(--side); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.pfrow { display: flex; align-items: center; gap: .9em; width: 100%; text-align: left; background: none; border: none; border-radius: 0; padding: .8em 1em; } .pfrow + .pfrow { border-top: 1px solid var(--border); }
+.pfrow > span { font-size: 1.2em; width: 1.4em; text-align: center; flex: none; } .pfrow > div { min-width: 0; }
+.pfv { white-space: pre-wrap; overflow-wrap: anywhere; } .pfrow small { color: var(--dim); font-size: .78em; } .pfrow.danger { color: #ef4444; }
+.from[data-prof] { cursor: pointer; }
 /* меню сообщения как в Telegram */
 .msheet { position: fixed; inset: 0; z-index: 46; background: #0007; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); display: flex; align-items: flex-end; justify-content: center; padding: .8em .8em max(.8em, env(safe-area-inset-bottom)); }
 .mscard { width: min(26em, 100%); display: flex; flex-direction: column; gap: .5em; max-height: 90dvh; }
@@ -445,6 +461,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.28.0"></script>
+<script type="module" src="app.js?v=5.29.0"></script>
 </body>
 </html>
