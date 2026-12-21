@@ -21,7 +21,12 @@ jobs:
         id: chk
         env:
           VG_PUSH: ${{ secrets.VG_PUSH }}
-        run: if [ -n "$VG_PUSH" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "Секрет VG_PUSH не задан — пропускаю"; fi
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$VG_PUSH" ]; then echo "Секрет VG_PUSH не задан — пропускаю"; exit 0; fi
+          # во время разовой проверки push-probe сервер не запускаю — она сама включит его в конце
+          if [ -n "$(gh run list -R "$GITHUB_REPOSITORY" --workflow pushprobe.yml --status in_progress --json databaseId -q '.[].databaseId' 2>/dev/null)" ]; then echo "Идёт проверка push-probe — пропускаю"; exit 0; fi
+          echo "ok=1" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.chk.outputs.ok == '1'
         with:

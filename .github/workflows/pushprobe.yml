@@ -1,0 +1,41 @@
+# Разовая проверка: присылает ли сам Telegram web-push на наш адрес (уведомления у всех без своих серверов).
+name: push-probe
+on:
+  workflow_dispatch:
+    inputs:
+      wait:
+        description: "Сколько минут ждать"
+        default: "25"
+permissions:
+  contents: read
+  actions: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: push
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Пауза своего push-сервера (иначе Telegram считает сессию активной)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for st in in_progress queued; do for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow push.yml --status $st --json databaseId -q '.[].databaseId'); do gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true; done; done
+      - name: Установка
+        run: |
+          cd push && npm install --no-audit --no-fund --loglevel=error && npm install --no-save http_ece@1 --loglevel=error
+          curl -sL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
+      - name: Проверка
+        env:
+          VG_PUSH: ${{ secrets.VG_PUSH }}
+          WAIT_MIN: ${{ inputs.wait }}
+        run: cd push && node probe.cjs
+      - name: Снова запустить свой push-сервер
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run push.yml -R "$GITHUB_REPOSITORY" --ref main
