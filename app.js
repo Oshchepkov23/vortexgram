@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.31.0";
-import * as P from "./privacy.js?v=5.31.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.31.0";
+import * as V from "./voice.js?v=5.32.0";
+import * as P from "./privacy.js?v=5.32.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.32.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.31.0";
+const TG_URL = "./vendor/telegram.js?v=5.32.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.31.0";
+const APP_VERSION = "5.32.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.31.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.32.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1769,7 +1769,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.31.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.32.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1798,7 +1798,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.31.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.32.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1807,7 +1807,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.31.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.32.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2022,7 +2022,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.31.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.32.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3086,7 +3086,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.31.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.32.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3514,7 +3514,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.31.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.32.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3582,7 +3582,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.31.0");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.32.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3599,7 +3599,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.31.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.32.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3611,7 +3611,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.31.0");
+  RXmod = RXmod || await import("./relax.js?v=5.32.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -3713,6 +3713,43 @@ function callAudioPrep() {
   unlockAudio?.();
   startCallWatch();
 }
+// ---------- 📐 адаптация под экран: клавиатура, «пустота» под полем ввода, поворот ----------
+(() => {
+  const vv = window.visualViewport, root = document.documentElement;
+  const fit = () => {
+    const h = vv ? vv.height : innerHeight;
+    root.style.setProperty("--vvh", Math.round(h) + "px");
+    // iPhone/iPad при открытой клавиатуре сдвигает всю страницу вверх — возвращаю её на место
+    if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
+    root.classList.toggle("kbd", !!vv && innerHeight - vv.height > 120);
+  };
+  vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); addEventListener("resize", fit); addEventListener("orientationchange", () => setTimeout(fit, 300));
+  document.addEventListener("focusin", () => setTimeout(fit, 60)); document.addEventListener("focusout", () => setTimeout(fit, 60));
+  fit();
+  // нельзя «тянуть» то, что не прокручивается (поле ввода, шапка, панели) — иначе видна пустота за приложением
+  const canScroll = (el, dy) => {
+    for (; el && el !== document.body; el = el.parentElement) {
+      const cs = getComputedStyle(el), oy = cs.overflowY, ox = cs.overflowX;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1) {
+        if (dy > 0 && el.scrollTop <= 0) return false; // уже в самом верху и тянут вниз — дальше только пустота
+        if (dy < 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return false;
+        return true;
+      }
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 1) return true;
+      if (el.tagName === "TEXTAREA" && el.scrollHeight > el.clientHeight + 1) return true;
+      if (el.tagName === "INPUT" && el.type === "range") return true;
+      if (/^(VIDEO|AUDIO|CANVAS)$/.test(el.tagName) || el.dataset?.touch) return true; // перемотка видео, рисование и т.п.
+    }
+    return false;
+  };
+  let y0 = 0;
+  document.addEventListener("touchstart", (e) => { y0 = e.touches[0]?.clientY || 0; }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (e.touches.length > 1 || e.defaultPrevented) return;
+    const dy = (e.touches[0]?.clientY || 0) - y0;
+    if (!canScroll(e.target, dy) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+})();
 // звук собеседника звонка: библиотека звонков создаёт new Audio() вне страницы — iPhone/iPad такой плеер часто глушит
 // (один из собеседников не слышит). Во время звонка кладу такие плееры на страницу (скрыто) и сам их будю.
 (() => {
@@ -4084,19 +4121,27 @@ async function roundPlayer(m, box, size) {
   w.onclick = (e) => { e.stopPropagation(); toggle(); };
   if (size < 3e6) load().catch(() => {}); // маленькие — заранее, чтобы запускались мгновенно
 }
+// размеры фото/видео из Telegram — чтобы заранее занять правильное место (чат не «прыгает» при загрузке)
+function mediaDims(m) {
+  const md = m.media; if (!md) return null;
+  if (md.photo?.sizes?.length) { const z = md.photo.sizes.filter((x) => x.w && x.h).pop(); return z ? { w: z.w, h: z.h } : null; }
+  const a = md.document?.attributes?.find((x) => (x.className === "DocumentAttributeVideo" || x.className === "DocumentAttributeImageSize") && x.w && x.h);
+  return a ? { w: a.w, h: a.h } : null;
+}
 async function renderRich(c, m, kind, box, b) {
   const md = m.media, doc = md.document, size = Number(doc?.size ?? 0);
   const btn = (label, fn) => { const x = document.createElement("button"); x.textContent = label; x.onclick = fn; return x; };
+  const dim = mediaDims(m); if (dim && kind !== "sticker" && kind !== "round") box.style.setProperty("--ar", dim.w + " / " + dim.h);
   if (kind === "photo") {
-    box.innerHTML = `<div class="ph-wait">🖼</div>`;
+    box.innerHTML = `<div class="ph-wait${dim ? " ar" : ""}">🖼</div>`;
     const url = await mediaUrl(m, kind); if (!url) return;
-    const img = document.createElement("img"); img.src = url; img.loading = "lazy"; img.onclick = () => viewer(url, "img"); box.replaceChildren(img);
+    const img = document.createElement("img"); img.src = url; img.className = "phimg"; img.decoding = "async"; img.onclick = () => viewer(url, "img"); box.replaceChildren(img);
   } else if (kind === "sticker") {
     const mime = doc?.mimeType || "", emo = doc?.attributes?.find((a) => a.className === "DocumentAttributeSticker")?.alt || "";
     box.innerHTML = `<div class="stk-wait">${esc(emo || "🙂")}</div>`;
     if (mime === "application/x-tgsticker") {
       try {
-        const [L, buf] = await Promise.all([loadLottie(), client.downloadMedia(m, {})]);
+        const [L, buf] = await Promise.all([loadLottie(), dlRetry(m, {})]);
         const json = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
         const holder = document.createElement("div"); holder.className = "stk-anim"; box.replaceChildren(holder);
         holder._anim = L.loadAnimation({ container: holder, renderer: "canvas", loop: true, autoplay: true, animationData: json, rendererSettings: { clearCanvas: true } });
