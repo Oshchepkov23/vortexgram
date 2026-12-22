@@ -116,7 +116,9 @@ client.addEventHandler(async (u) => {
     if (u instanceof Api.UpdateNotifySettings) muteCache.clear();
     if (u instanceof Api.UpdatePhoneCall && u.phoneCall instanceof Api.PhoneCallRequested && cfg) {
       const who = await client.getEntity(u.phoneCall.adminId).catch(() => null);
-      await push({ vg: 1, title: nameOf(who) || "VortexGram", body: u.phoneCall.video ? "📹 Видеозвонок" : "📞 Звонок", chat: String(u.phoneCall.adminId) });
+      const pc = u.phoneCall; // всё, что нужно, чтобы ответить прямо из уведомления (push зашифрован ключами устройства)
+      await push({ vg: 1, title: nameOf(who) || "VortexGram", body: pc.video ? "📹 Видеозвонок — нажми, чтобы ответить" : "📞 Звонок — нажми, чтобы ответить", chat: String(pc.adminId),
+        call: { id: String(pc.id), accessHash: String(pc.accessHash), adminId: String(pc.adminId), gAHash: Buffer.from(pc.gAHash).toString("base64url"), video: !!pc.video, date: pc.date || Math.floor(Date.now() / 1000) } });
     }
   } catch (e) { log("ошибка:", e.message); }
 }, new Raw({}));

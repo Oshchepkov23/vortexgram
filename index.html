@@ -375,6 +375,11 @@ input.bigin.code { text-align: center; letter-spacing: .45em; font-size: 1.5em; 
 .fwl { display: flex; flex-direction: column; gap: .2em; max-height: 50dvh; overflow-y: auto; } .fwi { display: flex; align-items: center; gap: .7em; text-align: left; padding: .5em .6em; border-radius: 12px; }
 .fwi .ava { width: 2.3em; height: 2.3em; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: .85em; flex: none; }
 .day.svc span { display: inline-block; max-width: 90%; } .svcjoin { margin-top: .4em; border-radius: 99px; padding: .45em 1.1em; background: #22c55e; color: #fff; border: none; font-weight: 600; }
+.rwrap { position: relative; width: min(15em, 62vw); aspect-ratio: 1; cursor: pointer; }
+.rcirc { position: absolute; inset: 4px; border-radius: 50%; overflow: hidden; background: #0004; } .rcirc .rnd { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.rring { position: absolute; inset: 0; transform: rotate(-90deg); pointer-events: none; } .rring circle { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; opacity: .9; transition: stroke-dashoffset .25s linear; }
+.rbtn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 3.2em; height: 3.2em; border-radius: 50%; background: #0008; color: #fff; border: none; font-size: 1.1em; display: grid; place-items: center; padding: 0; pointer-events: none; }
+.rwrap.on .rbtn { opacity: 0; } .rtime { position: absolute; left: .6em; bottom: .4em; background: #0009; color: #fff; font-size: .75em; border-radius: 99px; padding: .1em .5em; pointer-events: none; }
 .ivi { cursor: pointer; } .ivi input { width: 1.25em; height: 1.25em; flex: none; margin: 0; } .ivi.here { opacity: .55; } .ivn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .secrow { display: flex; flex-direction: column; gap: .15em; padding: .7em .9em; border-radius: 14px; margin-bottom: .45em; background: var(--side); border: 1px solid var(--border); text-align: left; }
 .secrow.ok { border-color: #22c55e; } .secrow.bad { border-color: #f59e0b; } .secrow small { color: var(--dim); font-size: .82em; }
@@ -463,6 +468,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.30.0"></script>
+<script type="module" src="app.js?v=5.31.0"></script>
 </body>
 </html>

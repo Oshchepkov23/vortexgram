@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.30.0";
-const SHELL = ["./", "index.html", "app.js?v=5.30.0", "voice.js?v=5.30.0", "privacy.js?v=5.30.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.30.0", "vendor/calls.js?v=5.30.0", "voice-worklet.js?v=5.30.0", "video-fx.js?v=5.30.0"];
+const V = "vg-5.31.0";
+const SHELL = ["./", "index.html", "app.js?v=5.31.0", "voice.js?v=5.31.0", "privacy.js?v=5.31.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "vendor/telegram.js?v=5.31.0", "vendor/calls.js?v=5.31.0", "voice-worklet.js?v=5.31.0", "video-fx.js?v=5.31.0"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
@@ -69,9 +69,9 @@ self.addEventListener("push", (e) => {
     if (p.vg) {
       const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const onScreen = Date.now() - lastVisible < 7000 && clientsList.some((c) => c.visibilityState === "visible");
-      if (onScreen && !p.test) { await blink(p.title, p.body, p.chat); return; }
+      if (onScreen && !p.test && !p.call) { await blink(p.title, p.body, p.chat); return; }
       await self.registration.showNotification(p.title || "VortexGram", { body: String(p.body || "").slice(0, 220), icon: "icon-192.png", badge: "icon-192.png",
-        tag: p.test ? "vg-test" : "chat-" + p.chat + "-" + (p.id || Date.now()), data: { chat: p.chat || "" }, silent: !!p.silent, timestamp: Date.now() });
+        tag: p.test ? "vg-test" : p.call ? "call-" + p.call.id : "chat-" + p.chat + "-" + (p.id || Date.now()), data: { chat: p.chat || "", call: p.call || null }, silent: !!p.silent, requireInteraction: !!p.call, timestamp: Date.now() });
       if (!p.test) await badge(1);
       return;
     }
@@ -107,13 +107,14 @@ self.addEventListener("push", (e) => {
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const chat = e.notification.data?.chat || "";
+  const chat = e.notification.data?.chat || "", call = e.notification.data?.call || null;
   e.waitUntil((async () => {
     await badge(null);
     const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const w = all[0];
-    if (w) { await w.focus().catch(() => {}); w.postMessage({ type: "open-chat", chat }); return; }
-    await self.clients.openWindow("./" + (chat ? "#chat=" + chat : ""));
+    // уведомление о звонке: открываю приложение сразу с входящим звонком — можно ответить
+    if (w) { await w.focus().catch(() => {}); w.postMessage(call ? { type: "incall", call } : { type: "open-chat", chat }); return; }
+    await self.clients.openWindow("./" + (call ? "#incall=" + encodeURIComponent(JSON.stringify(call)) : chat ? "#chat=" + chat : ""));
   })());
 });
 let lastVisible = 0;
