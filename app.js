@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.33.0";
-import * as P from "./privacy.js?v=5.33.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.33.0";
+import * as V from "./voice.js?v=5.34.0";
+import * as P from "./privacy.js?v=5.34.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.34.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.33.0";
+const TG_URL = "./vendor/telegram.js?v=5.34.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.33.0";
+const APP_VERSION = "5.34.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.33.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.34.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1770,7 +1770,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.33.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.34.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1799,7 +1799,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.33.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.34.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1808,7 +1808,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.33.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.34.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2023,7 +2023,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.33.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.34.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2093,7 +2093,7 @@ async function toggleGroupCam() {
   if (!GC?.conn) return toast("Подожди, ещё подключаюсь…");
   const on = !GC.cam;
   try {
-    await VC.toggleStream("video", on);
+    await VC.toggleStream("video", on); afterCam();
     if (on) {
       // движок звонка глотает ошибки молча — проверяю сам, включилась ли камера
       const tr = VC.getUserStreams(String(me.id))?.video?.getVideoTracks()[0];
@@ -2329,15 +2329,16 @@ function onPhoneMedia(u) {
     if (u.connectionState === "closed") return failCall("Связь оборвалась", "соединение закрыто");
   }
   if (u["@type"] === "updatePhoneCallMediaState") {
-    const rv = u.videoState === "active"; if (rv !== PC.remoteVideo) callLog("видео собеседника: " + (rv ? "включено" : "выключено"));
+    const rv = u.videoState === "active"; if (rv !== PC.remoteVideo) { callLog("видео собеседника: " + (rv ? "включено" : "выключено")); afterCam(); }
     PC.remoteMuted = u.isMuted; PC.remoteVideo = rv; if (u.isBatteryLow && !PC.batWarn) { PC.batWarn = true; toast("🔋 У собеседника садится батарея"); }
   }
   phoneBar();
 }
+function afterCam() { setTimeout(() => healAudio("после камеры", true), 1500); setTimeout(() => healAudio("после камеры", true), 4000); setTimeout(() => healAudio("после камеры"), 8000); }
 async function togglePhoneCam() {
   if (!PC?.connected) return toast("Подожди, ещё соединяю…");
   const on = !PC.cam;
-  try { await VC.toggleStreamP2p("video", on); PC.cam = on; callLog("моя камера: " + (on ? "включена" : "выключена")); if (on) toast("🎥 Камера включена · фон скрыт: " + (S.videoBg === "none" ? "нет" : "да")); }
+  try { await VC.toggleStreamP2p("video", on); PC.cam = on; callLog("моя камера: " + (on ? "включена" : "выключена")); afterCam(); if (on) toast("🎥 Камера включена · фон скрыт: " + (S.videoBg === "none" ? "нет" : "да")); }
   catch (e) { toast("Камера: " + (e.message || e)); }
   phoneBar();
 }
@@ -3087,7 +3088,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.33.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.34.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3516,7 +3517,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.33.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.34.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3584,7 +3585,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.33.0");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.34.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3601,7 +3602,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.33.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.34.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3613,7 +3614,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.33.0");
+  RXmod = RXmod || await import("./relax.js?v=5.34.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -3715,6 +3716,39 @@ function callAudioPrep() {
   unlockAudio?.();
   startCallWatch();
 }
+// ---------- 🎙 микрофон не должен «умирать» после включения камеры ----------
+// iPhone/iPad, включая камеру, перестраивает звук: микрофон может стать «приглушённым» (track.muted), а звуковой
+// процессор (смена голоса, звук собеседника) — «прерванным» (AudioContext interrupted). Сам он не возвращается.
+const VG_ACS = new Set();
+(() => {
+  for (const k of ["AudioContext", "webkitAudioContext"]) {
+    const A0 = window[k]; if (!A0 || A0.__vg) continue;
+    const A1 = function (...a) { const ctx = new A0(...a); VG_ACS.add(ctx); ctx.addEventListener?.("statechange", () => { if (ctx.state === "closed") VG_ACS.delete(ctx); else if (ctx.state !== "running" && callActive()) ctx.resume().catch(() => {}); }); return ctx; };
+    A1.prototype = A0.prototype; Object.setPrototypeOf(A1, A0); A1.__vg = true; window[k] = A1;
+  }
+})();
+function callActive() { try { return !!(PC?.connected || GC?.conn); } catch { return false; } }
+const HEAL = { bad: 0 };
+function healAudio(why, strict = false) {
+  if (!callActive()) return;
+  for (const ctx of VG_ACS) if (ctx.state !== "running" && ctx.state !== "closed") { callLog("звук: возобновляю (" + ctx.state + ") — " + why); ctx.resume().catch(() => {}); }
+  const iMuted = PC ? PC.muted : GC?.muted;
+  if (iMuted) { HEAL.bad = 0; return; }
+  let bad = "";
+  for (const pc of VG_PCS) {
+    if (pc.connectionState === "closed") continue;
+    for (const snd of pc.getSenders?.() || []) {
+      const t = snd.track; if (!t || t.kind !== "audio") continue;
+      if (t.readyState === "ended") bad = "микрофон отключился"; else if (t.muted) bad = "микрофон приглушён системой"; else if (!t.enabled) bad = "микрофон выключен";
+    }
+  }
+  const lastRaw = FX?.raws?.at?.(-1); // старые микрофоны в списке уже остановлены — смотрю только текущий
+  if (lastRaw?.getAudioTracks().some((t) => t.readyState === "ended")) bad ||= "микрофон отключился";
+  if (!bad) { HEAL.bad = 0; return; }
+  HEAL.bad++;
+  if (strict || HEAL.bad >= 2) { HEAL.bad = 0; remic(bad + " (" + why + ")"); }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(() => healAudio("вернулся в приложение", true), 600); });
 // ---------- 🤖 кнопка/жест «Назад» на Android (и в браузере): закрывает верхнее окно, потом чат — а не всё приложение ----------
 (() => {
   const CLOSE_TXT = /^(Отмена|Закрыть|Нет|Позже|Не сейчас|Назад|OK|ОК|Готово|Понятно)$/;
@@ -3839,6 +3873,7 @@ function startCallWatch() {
     callLog(`звук: мой микрофон ${micOn ? "вкл" : "выкл"}, громкость ${Math.round(myLvl * 100)}%, отправлено +${Math.round(ds / 1024)} КБ, получено +${Math.round(dr / 1024)} КБ, громкость собеседника ${Math.round(lvl * 100)}%` + (lost ? `, потеряно пакетов ${lost}` : ""));
     // самолечение: 2 проверки подряд (~12 с) мой звук не уходит — переподключаю микрофон; не приходит звук — бужу плеер и сеть
     const live = (PC?.connected && !PC.reconnecting) || GC?.conn;
+    if (live) healAudio("проверка звонка");
     if (live && micOn && ds === 0) { CW.noSend = (CW.noSend || 0) + 1; if (CW.noSend === 2) remic("мой звук не уходит"); if (CW.noSend === 4) toast("🎙 Твой голос не уходит — проверь доступ к микрофону (☰ → 📋 Журнал звонка)", 5000); } else CW.noSend = 0;
     if (live && dr === 0 && !(PC?.remoteMuted)) { CW.noRecv = (CW.noRecv || 0) + 1;
       if (CW.noRecv === 2) { callLog("звук собеседника не приходит — бужу плееры и сеть"); document.querySelectorAll("audio").forEach((a) => { if (a.srcObject) { a.muted = false; a.play().catch(() => {}); } }); toneAC(); for (const pc of VG_PCS) if (pc.connectionState !== "closed") try { pc.restartIce?.(); } catch {} }
