@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://esm.sh 'unsafe-eval'; connect-src 'self' wss://*.web.telegram.org https://*.web.telegram.org https://api.anthropic.com https://api.ipify.org https://onionoo.torproject.org; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#17212b">
@@ -395,6 +395,10 @@ input.bigin.code { text-align: center; letter-spacing: .45em; font-size: 1.5em; 
 .stk-img, .stk-anim { width: clamp(6.5em, 34vw, 10em); height: clamp(6.5em, 34vw, 10em); }
 @media (orientation: landscape) and (max-height: 520px) { .stk-img, .stk-anim { width: 7em; height: 7em; } }
 .rwrap { width: min(15em, 62vw, 46dvh); }
+/* 🤖 Android и все сенсорные экраны: долгое нажатие на сообщение — наше меню, а не системное «выделить/скачать картинку» */
+@media (pointer: coarse) { .bub, .bub img, .chat, #chathead { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } #input, input, textarea { -webkit-user-select: text; user-select: text; } }
+* { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 300px) { :root { font-size: 15px; } #chathead .ava, #cava { display: none; } #roundbtn { display: none; } } /* Galaxy Z Fold снаружи и другие очень узкие */
 @media (max-width: 360px) { #vcallbtn { display: none; } } /* самые узкие телефоны: видеозвонок — со странички профиля, имя видно целиком */
 .vplay { min-width: min(14em, 58vw); max-width: 100%; }
 .ph-wait { max-width: 100%; } .poll { min-width: min(15em, 64vw); } .file { min-width: 0; } .file > div { min-width: 0; overflow-wrap: anywhere; }
@@ -422,7 +426,8 @@ input[type=range] { padding: 0; }
 .vplay { display: flex; gap: .55em; align-items: center; min-width: 14em; max-width: 22em; padding: .15em 0; }
 .vplay .vpb { width: 2.6em; height: 2.6em; flex: none; border-radius: 50%; background: var(--acc); color: #fff; font-size: 1em; display: grid; place-items: center; padding: 0; }
 .vplay .vpw { flex: 1; min-width: 0; }
-.vplay .vwave { display: flex; align-items: center; gap: 2px; height: 1.9em; cursor: pointer; }
+.vplay .vwave { display: flex; align-items: center; gap: 2px; height: 1.9em; cursor: pointer; overflow: hidden; min-width: 0; }
+@media (max-width: 340px) { .vplay .vwave { gap: 1px; } .vplay .vwave i { min-width: 1px; } .vplay { min-width: 0; gap: .35em; } }
 .vplay .vwave i { flex: 1; min-width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 35%, transparent); transition: background .12s; }
 .vplay .vwave i.on { background: var(--acc); }
 .row.out .vplay .vwave i.on { background: var(--fg); }
@@ -487,6 +492,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.32.0"></script>
+<script type="module" src="app.js?v=5.33.0"></script>
 </body>
 </html>
