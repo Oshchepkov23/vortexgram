@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.35.3";
-import * as P from "./privacy.js?v=5.35.3";
-import { THEMES, applyTheme } from "./themes.js?v=5.35.3";
+import * as V from "./voice.js?v=5.35.4";
+import * as P from "./privacy.js?v=5.35.4";
+import { THEMES, applyTheme } from "./themes.js?v=5.35.4";
 
-const TG_URL = "./vendor/telegram.js?v=5.35.3";
+const TG_URL = "./vendor/telegram.js?v=5.35.4";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.35.3";
+const APP_VERSION = "5.35.4";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.35.3").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.35.4").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1778,7 +1778,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.35.3");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.35.4");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1807,7 +1807,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.35.3");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.35.4");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1816,7 +1816,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.35.3"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.35.4"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2032,7 +2032,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.35.3");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.35.4");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2974,9 +2974,48 @@ async function mailKey(text, word = "") {
   a.click();
   toast("📧 Откроется Почта — нажми «Отправить» самому себе", 5000);
 }
+// 📧 помощник выбора почты: Telegram не отдаёт адрес целиком (даже владельцу) — только маску вида v•••@gmail.com.
+// Показываю эти маски, подсказки телефона (над клавиатурой) и сверяю введённый адрес с маской — всё на устройстве.
+const maskRe = (p) => new RegExp("^" + String(p).split(/\*+|•+/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+") + "$", "i");
+async function pickEmail(pw) {
+  const masks = [];
+  if (pw?.loginEmailPattern) masks.push(["почта для входа в Telegram", pw.loginEmailPattern]);
+  if (pw?.emailUnconfirmedPattern) masks.push(["почта, которую ты начинал подключать (не подтверждена)", pw.emailUnconfirmedPattern]);
+  const known = S.recEmail && EMAIL_RE.test(S.recEmail) ? S.recEmail : "";
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint">Почта для восстановления облачного пароля Telegram. Telegram пришлёт на неё код подтверждения.${pw?.hasRecovery ? "<br><b>В Telegram уже есть резервная почта</b> — новая её заменит." : ""}</div>
+    ${known || masks.length ? `<div class="hint" style="margin:.6em 0 .3em">Подсказки:</div><div class="emsug">${known ? `<button class="flat emchip" data-em="${esc(known)}">📧 ${esc(known)}<small>уже подключал в VortexGram</small></button>` : ""}${masks.map((m) => `<button class="flat emchip" data-mask="${esc(m[1])}">🔎 ${esc(m[1])}<small>${esc(m[0])} — допиши адрес полностью</small></button>`).join("")}</div>` : ""}
+    <input id="emin" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" class="bigin" placeholder="name@gmail.com" style="margin-top:.5em" value="${esc(known)}">
+    <div id="emok" class="hint" style="min-height:1.3em;margin-top:.3em"></div>
+    ${"contacts" in navigator && "ContactsManager" in window ? '<button id="emcont" class="flat" style="margin-top:.2em">📇 Взять из моих контактов</button>' : ""}
+    <div class="hint" style="margin-top:.5em;color:var(--dim)">💡 На iPhone/iPad твои почты появляются над клавиатурой — просто нажми нужную. Адрес никуда не отправляется, кроме Telegram.</div>`;
+  const inp = d.querySelector("#emin"), ok = d.querySelector("#emok");
+  const check = () => {
+    const v = inp.value.trim();
+    if (!v) { ok.textContent = ""; return; }
+    if (!EMAIL_RE.test(v)) { ok.textContent = "…допиши адрес полностью"; ok.style.color = "var(--dim)"; return; }
+    const hit = masks.find((m) => maskRe(m[1]).test(v));
+    ok.textContent = hit ? "✅ Совпадает с маской Telegram: " + hit[0] : masks.length ? "Адрес правильный, но не совпадает с маской Telegram — проверь, твоя ли это почта" : "✅ Адрес правильный";
+    ok.style.color = hit || !masks.length ? "#22c55e" : "#f59e0b";
+  };
+  inp.oninput = check;
+  d.querySelectorAll(".emchip").forEach((b) => (b.onclick = () => {
+    if (b.dataset.em) inp.value = b.dataset.em;
+    else { const m = b.dataset.mask; if (!maskRe(m).test(inp.value.trim())) inp.value = ""; inp.placeholder = m; ok.textContent = "Впиши адрес полностью по подсказке: " + m; ok.style.color = "var(--dim)"; }
+    inp.focus(); if (b.dataset.em) check();
+  }));
+  d.querySelector("#emcont")?.addEventListener("click", async () => {
+    try { const r = await navigator.contacts.select(["email"], { multiple: false }); const e = r?.[0]?.email?.[0]; if (e) { inp.value = e; check(); } } catch { toast("Контакты недоступны"); }
+  });
+  setTimeout(check, 0);
+  if (!(await modal("📧 Резервная почта", d, [["Отмена", false], ["Дальше", true]]))) return "";
+  const email = inp.value.trim().toLowerCase();
+  if (email && !EMAIL_RE.test(email)) { await info("📧 Почта", "Похоже, адрес с ошибкой. Пример: name@gmail.com"); return ""; }
+  return email;
+}
 async function setRecoveryEmail() {
   const pw = await client.invoke(new TG.Api.account.GetPassword());
-  const email = ((await ask("📧 Резервная почта", "Почта для восстановления облачного пароля Telegram. Telegram пришлёт на неё код подтверждения.\n\nСовет: возьми почту, где включена своя двухфакторная защита.", { value: S.recEmail || "" })) || "").trim().toLowerCase();
+  const email = await pickEmail(pw);
   if (!email) return; if (!EMAIL_RE.test(email)) return info("📧 Почта", "Похоже, адрес с ошибкой. Пример: name@gmail.com");
   let cur = "", hint = pw.hint || "";
   if (pw.hasPassword) {
@@ -3136,7 +3175,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.35.3"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.35.4"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3565,7 +3604,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.35.3" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.35.4" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3633,7 +3672,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.35.3");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.35.4");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3650,7 +3689,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.35.3");
+  VLmod = VLmod || await import("./voicelab.js?v=5.35.4");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3662,7 +3701,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.35.3");
+  RXmod = RXmod || await import("./relax.js?v=5.35.4");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
