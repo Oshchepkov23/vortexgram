@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.37.1";
-import * as P from "./privacy.js?v=5.37.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.37.1";
+import * as V from "./voice.js?v=5.37.2";
+import * as P from "./privacy.js?v=5.37.2";
+import { THEMES, applyTheme } from "./themes.js?v=5.37.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.37.1";
+const TG_URL = "./vendor/telegram.js?v=5.37.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.37.1";
+const APP_VERSION = "5.37.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -780,7 +780,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.37.1").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.37.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1857,7 +1857,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1886,7 +1886,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1895,7 +1895,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2060,6 +2060,7 @@ async function voiceChat(c = current, video = false) {
 }
 function onCallUpdate(u) {
   if (!GC) return;
+  if (u["@type"] === "updateGroupCallConnectionState" && u.connectionState === "connected") callMediaSession(true);
   if (u["@type"] === "updateGroupCallConnectionState" && u.connectionState === "connected" && GC.muted && !GC.mutedHint) { GC.mutedHint = true; toast("🔇 Ты зашёл с выключенным микрофоном, как в Telegram. Нажми 🎤 «Микрофон», чтобы тебя слышали", 6000); }
   if (u["@type"] === "updateGroupCallConnectionState") { GC.state = { connecting: "подключаюсь…", connected: "в эфире", reconnecting: "переподключаюсь…", disconnected: "отключено" }[u.connectionState] || GC.state; if (u.connectionState) callLog("соединение: " + u.connectionState); if (u.connectionState === "connected" && !GC.conn) { GC.conn = true; keepAwake(true); if (GC.muted) setTimeout(() => GC?.muted && toast("🎙 Ты в голосовом чате с выключенным микрофоном — нажми 🎙, чтобы тебя слышали", 6000), 1200); if (GC.wantCam) setTimeout(() => GC && !GC.cam && toggleGroupCam(), 800); } if (u.connectionState === "connected") { clearTimeout(GC.lostT); GC.lostT = null; } if (u.connectionState === "disconnected" && !GC.lostT) GC.lostT = setTimeout(() => { if (GC && GC.state !== "в эфире") { leaveVoiceChat(true); info("🎙 Связь оборвалась", "Нет связи больше 20 секунд."); } }, 20000); }
   if (u["@type"] === "updateGroupCallStreams" && u.userId) GC.speaking[u.userId] = u.amplitude || 0;
@@ -2111,7 +2112,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2131,7 +2132,7 @@ async function pickCallVoice() {
   fxSet(v); toast("🎭 Голос: " + v); callBar(); phoneBar();
 }
 async function leaveVoiceChat(quiet = false) {
-  if (!GC) return; if (CREC) await callRecStop(); const g = GC; GC = null; lastCallLog = g.log; keepAwake(false);
+  if (!GC) return; if (CREC) await callRecStop(); const g = GC; GC = null; lastCallLog = g.log; keepAwake(false); callMediaSession(false);
   clearInterval(g.timer);
   try { VC?.leaveGroupCall(); } catch { /* */ }
   try { await client.invoke(new TG.Api.phone.LeaveGroupCall({ call: g.call, source: g.ssrc || 0 })); } catch { /* */ }
@@ -2212,9 +2213,29 @@ async function keepAwake(on) {
     else { await wakeLock?.release(); wakeLock = null; }
   } catch { /* не поддерживается */ }
 }
+// звонок как «медиа» для системы: Android держит приложение живым (уведомление звонка), кнопки на экране блокировки
+function callMediaSession(on) {
+  try {
+    const ms = navigator.mediaSession; if (!ms) return;
+    if (!on) { ms.playbackState = "none"; ms.metadata = null; ["hangup", "togglemicrophone", "togglecamera"].forEach((a) => { try { ms.setActionHandler(a, null); } catch {} }); return; }
+    const who = PC?.title || GC?.chat?.title || "Звонок";
+    if (window.MediaMetadata) ms.metadata = new MediaMetadata({ title: (GC ? "🎙 " : "📞 ") + who, artist: "VortexGram — звонок идёт", artwork: [{ src: ROOT + "icon-512.png", sizes: "512x512", type: "image/png" }] });
+    ms.playbackState = "playing";
+    try { ms.setActionHandler("hangup", () => (PC ? hangUp() : leaveVoiceChat())); } catch {}
+    try { ms.setActionHandler("togglemicrophone", () => (PC ? togglePhoneMic() : toggleCallMic())); } catch {}
+  } catch { /* */ }
+}
+const IOS_PWA = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && "ontouchend" in document && (navigator.standalone || matchMedia("(display-mode: standalone)").matches);
+let bgAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && (PC || GC)) keepAwake(true);
-  if (document.visibilityState === "hidden" && PC) callLog("приложение свёрнуто — iPad может остановить звонок");
+  if (document.visibilityState === "visible" && (PC || GC)) {
+    keepAwake(true); callMediaSession(true);
+    // вернулся после блокировки экрана: на iPhone/iPad приложение с экрана «Домой» в фоне не может держать микрофон
+    if (bgAt && Date.now() - bgAt > 4000 && IOS_PWA && !S.bgMicHint) { S.bgMicHint = 1; save();
+      info("🔒 Звонок с выключенным экраном", "Пока звонок идёт, экран сам не гаснет.\n\nЕсли заблокировать iPhone/iPad кнопкой, Apple выключает микрофон у приложений с экрана «Домой» — собеседник тебя не слышит, пока не вернёшься (тебя слышно сразу после возврата, VortexGram сам включает микрофон).\n\nЕсли нужно говорить с выключенным экраном — открой VortexGram в Safari (а не с иконки): там Apple микрофон в фоне не выключает."); }
+    bgAt = 0;
+  }
+  if (document.visibilityState === "hidden" && (PC || GC)) { bgAt = Date.now(); callLog("приложение свёрнуто / экран заблокирован" + (IOS_PWA ? " — iOS выключает микрофон у приложений с экрана «Домой»" : "")); }
 });
 // журнал звонка: что происходило и почему оборвалось
 let lastCallLog = [];
@@ -2407,7 +2428,7 @@ function onPhoneMedia(u) {
   if (!PC) return;
   if (u["@type"] === "updatePhoneCallConnectionState") {
     if (u.connectionState === "connected" && !PC.connected) {
-      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); audioMode("play-and-record"); tone("ok"); setTimeout(watchLevel, 2500); keepAwake(true);
+      PC.connected = true; PC.since = Date.now(); PC.state = "active"; tone(null); audioMode("play-and-record"); tone("ok"); callMediaSession(true); setTimeout(watchLevel, 2500); keepAwake(true);
       micOnRetry(0);
       PC.tick = setInterval(phoneBar, 1000);
     }
@@ -2443,7 +2464,7 @@ async function hangUp(quiet = false, remote = false, why = "") {
   try { sessionStorage.removeItem("vgIncall"); } catch { /* */ }
   if (!PC) return; if (CREC) await callRecStop(); const p = PC; PC = null; caStop();
   p.log.push(`${fmtDur(Math.round((Date.now() - p.t0) / 1000))}  ${remote ? "завершил собеседник/сервер" : "звонок завершён на этом устройстве"}`); lastCallLog = p.log;
-  clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false); setTimeout(() => audioMode("auto"), 1500);
+  clearTimeout(p.lostT); clearTimeout(p.limitT); keepAwake(false); callMediaSession(false); setTimeout(() => audioMode("auto"), 1500);
   tone(null); clearInterval(p.tick); clearInterval(lvlT);
   try { VC?.stopPhoneCall(); } catch { /* */ }
   try { VC?.destroyPhoneCallState(); } catch { /* */ }
@@ -3353,7 +3374,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3782,7 +3803,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3850,7 +3871,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.37.1");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.37.2");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3867,7 +3888,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.37.1");
+  VLmod = VLmod || await import("./voicelab.js?v=5.37.2");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3879,7 +3900,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.37.1");
+  RXmod = RXmod || await import("./relax.js?v=5.37.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
