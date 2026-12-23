@@ -406,3 +406,10 @@ Telegram не всегда доставляет web push сторонним кл
 
 ## 🚀 Уведомления для всех (5.27.0)
 У каждого пользователя свой push-сервер в своём GitHub (fork репозитория) — секрет VG_PUSH видит только владелец копии. Мастер в приложении: логин GitHub → «🍴 Сделать копию» → включить Actions → секрет VG_PUSH → «▶️ Запустить сервер».
+
+## 🛡 Сторож входов и ключ на 3 части (5.36.0)
+- `UpdateNewAuthorization` → окно «Это ты?»: `account.changeAuthorizationSettings(confirmed)` или `account.resetAuthorization(hash)`. Строгий режим (`S.guardStrict`) выкидывает неподтверждённые новые входы сам; «Я вхожу на новом устройстве» — окно 10 мин (`S.guardAllowUntil`).
+- Запрос сброса облачного пароля (`account.Password.pending_reset_date`) → `account.declinePasswordReset` (сам — в строгом режиме).
+- То же делает push-сервер 24/7 (`push/listener.cjs`), настройки `guard` идут в зашифрованном `#vgpushcfg`. В публичный лог Actions — без устройства и места.
+- «📱 Мои входы»: `account.getAuthorizations`, выкинуть один / всех (`auth.resetAuthorizations`).
+- Ключ на 3 части: схема Шамира 2-из-3 над GF(256) из уже зашифрованного ключа VGKEY1 → части `VGSH1.<id>.<x>.<данные>`. Вход и проверка принимают две части.

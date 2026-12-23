@@ -28,7 +28,7 @@ const client = new TelegramClient(session, Number(C.apiId), C.apiHash, {
 });
 client.setLogLevel("error");
 
-let cfg = null, me = null, sent = 0;
+let cfg = null, me = null, sent = 0, tick = 0, lastReset = 0;
 async function loadCfg() {
   const [m] = await client.getMessages("me", { search: "#vgpushcfg", limit: 1 });
   if (!m?.message) { cfg = null; log("в «Избранном» нет настроек #vgpushcfg — открой VortexGram и включи уведомления"); return; }
@@ -114,6 +114,18 @@ client.addEventHandler((ev) => onMessage(ev.message).catch((e) => log("ошиб�
 client.addEventHandler(async (u) => {
   try {
     if (u instanceof Api.UpdateNotifySettings) muteCache.clear();
+    // 🛡 сторож входов (24/7): новый вход в аккаунт. В логи (они публичные!) — без устройства и места.
+    if (Api.UpdateNewAuthorization && u instanceof Api.UpdateNewAuthorization) {
+      const where = [u.device, u.location].filter(Boolean).join(" · ") || "неизвестное устройство";
+      const g = cfg?.guard || {}, allowed = (g.allowUntil || 0) > Date.now();
+      if (g.strict && u.unconfirmed && !allowed) {
+        try { await client.invoke(new Api.account.ResetAuthorization({ hash: u.hash })); log("сторож: чужой вход выкинут");
+          if (cfg) await push({ vg: 1, title: "🛡 Чужой вход выкинут", body: where + " — если это был не ты, смени облачный пароль", chat: "777000" }); return; }
+        catch (e) { log("сторож: выкинуть не удалось:", e.errorMessage || e.message); }
+      }
+      log("сторож: новый вход");
+      if (cfg) await push({ vg: 1, title: "⚠️ Новый вход в твой Telegram", body: where + " — это ты? Открой VortexGram", chat: "777000" });
+    }
     if (u instanceof Api.UpdatePhoneCall && u.phoneCall instanceof Api.PhoneCallRequested && cfg) {
       const who = await client.getEntity(u.phoneCall.adminId).catch(() => null);
       const pc = u.phoneCall; // всё, что нужно, чтобы ответить прямо из уведомления (push зашифрован ключами устройства)
@@ -142,6 +154,15 @@ client.addEventHandler(async (u) => {
     await sleep(60e3);
     // раз в минуту дёргаю сервер: Telegram продолжает слать обновления только «живым» сессиям
     try { await client.invoke(new Api.updates.GetState()); } catch (e) { log("проверка связи:", e.message); }
+    // 🛡 раз в 5 минут: не запросил ли кто-то сброс облачного пароля (7 дней ожидания)
+    if (++tick % 5 === 0) try {
+      const pw = await client.invoke(new Api.account.GetPassword());
+      if (pw.pendingResetDate && pw.pendingResetDate !== lastReset) {
+        lastReset = pw.pendingResetDate;
+        if (cfg?.guard?.strict) { await client.invoke(new Api.account.DeclinePasswordReset()); log("сторож: сброс пароля отменён"); if (cfg) await push({ vg: 1, title: "🛡 Сброс пароля отменён", body: "Кто-то запросил сброс облачного пароля Telegram — строгий режим отменил", chat: "777000" }); }
+        else { log("сторож: запрошен сброс пароля"); if (cfg) await push({ vg: 1, title: "⚠️ Запрошен сброс облачного пароля", body: "Если это не ты — открой VortexGram → 🛡 Защита аккаунта", chat: "777000" }); }
+      }
+    } catch (e) { /* нет облачного пароля или нет связи */ }
   }
   log("плановый перезапуск, отправлено push:", sent);
   await client.disconnect().catch(() => {});

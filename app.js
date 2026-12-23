@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.35.4";
-import * as P from "./privacy.js?v=5.35.4";
-import { THEMES, applyTheme } from "./themes.js?v=5.35.4";
+import * as V from "./voice.js?v=5.36.0";
+import * as P from "./privacy.js?v=5.36.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.36.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.35.4";
+const TG_URL = "./vendor/telegram.js?v=5.36.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.35.4";
+const APP_VERSION = "5.36.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -703,7 +703,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.35.4").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.36.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -722,6 +722,7 @@ async function boot() {
   bindUI();
   client.addEventHandler(onNew, new TG.events.NewMessage({}));
   client.addEventHandler(onRaw, new TG.events.Raw({}));
+  if (!isBot) { setTimeout(() => checkPasswordReset().catch(() => {}), 8000); setInterval(() => checkPasswordReset().catch(() => {}), 11 * 60e3); }
   if (!isBot) setGhost(S.ghost, true);
   await loadChats();
   clearBadge(); openChatFromHash();
@@ -1499,6 +1500,7 @@ async function onRaw(u) {
   const A = TG.Api;
   try {
     if (GC && (await onCallRaw(u))) return;
+    if (!isBot && u.className === "UpdateNewAuthorization") { newLoginAlert(u); return; }
     if (!isBot && (u.className === "UpdatePhoneCall" || u.className === "UpdatePhoneCallSignalingData")) { await onPhoneUpdate(u); return; }
     if (u?.className === "UpdateReadMessagesContents" || u?.className === "UpdateChannelReadMessagesContents") { markHeard(u.messages || []); return; }
     if (u instanceof A.UpdateDeleteMessages || u instanceof A.UpdateDeleteChannelMessages) {
@@ -1633,7 +1635,7 @@ async function pushRepoWizard() {
 async function pushCfgSync(sub, force = false) {
   if (!S.pushKey || !client || isBot) return;
   const j = sub.toJSON();
-  const cfg = { sub: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }, hidden: S.hidden || [], notify: S.notifyNew !== false };
+  const cfg = { sub: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }, hidden: S.hidden || [], notify: S.notifyNew !== false, guard: { strict: !!S.guardStrict, allowUntil: S.guardAllowUntil || 0 } };
   const sig = b64u(await crypto.subtle.digest("SHA-256", te.encode(JSON.stringify(cfg) + S.pushPub)));
   if (!force && sig === S.pushCfgSig) return;
   const ct = await aesEnc(await importAes(unb64u(S.pushKey)), te.encode(JSON.stringify({ ...cfg, t: Date.now() })));
@@ -1778,7 +1780,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.35.4");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.36.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1807,7 +1809,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.35.4");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.36.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1816,7 +1818,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.35.4"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.36.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2032,7 +2034,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.35.4");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.36.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2937,7 +2939,7 @@ async function backupKeyDialog() {
   const text = "VGKEY1." + b64u(salt) + "." + body;
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint">Сохрани ключ одним из способов (лучше двумя):</div>
-    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin:.5em 0"><button id="bkfile">💾 Сохранить файлом</button><button id="bkcopy">📋 Скопировать текстом</button><button id="bkmail">📧 На резервную почту</button></div>
+    <div style="display:flex;gap:.4em;flex-wrap:wrap;margin:.5em 0"><button id="bkfile">💾 Сохранить файлом</button><button id="bkcopy">📋 Скопировать текстом</button><button id="bkmail">📧 На резервную почту</button><button id="bksplit">🧩 Разделить на 3 части</button></div>
     <div class="hint">• Файл — в «Файлы» → iCloud Drive или на флешку.<br>• Текст — в «Заметки» с паролем или распечатать.<br>• Кодовое слово — отдельно (листочек, «Пароли»).</div>`;
   d.querySelector("#bkfile").onclick = async () => {
     const f = new File([text], "VortexGram-vhod.vgkey", { type: "text/plain" });
@@ -2946,6 +2948,7 @@ async function backupKeyDialog() {
   };
   d.querySelector("#bkcopy").onclick = async (e) => { try { await navigator.clipboard.writeText(text); e.target.textContent = "✅ Скопировано"; } catch { await ask("Ключ", "Выдели и скопируй:", { value: text, multiline: true }); } };
   d.querySelector("#bkmail").onclick = () => mailKey(text, p1);
+  d.querySelector("#bksplit").onclick = () => splitKeyDialog(text);
   S.bkAt = Date.now(); save();
   await modal("🔑 Ключ создан", d, [["Готово", true]]);
 }
@@ -3046,16 +3049,105 @@ async function setRecoveryEmail() {
     info("Не получилось", pwErrText(String(e.message || e)));
   }
 }
+// ---------- 🛡 Сторож входов: новый вход в аккаунт — «Это ты?»; строгий режим выкидывает чужие входы сам ----------
+// Работает в приложении и на твоём push-сервере (24/7). Telegram разрешает старому входу выкинуть новый, а наоборот — нет,
+// поэтому даже если украдут почту + код из SMS, новый вход будет выкинут за секунды.
+const guardAllowed = () => (S.guardAllowUntil || 0) > Date.now();
+async function pushCfgRefresh() { try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = await reg?.pushManager?.getSubscription(); if (sub) await pushCfgSync(sub, true); } catch { /* */ } }
+async function newLoginAlert(u) {
+  const where = [u.device, u.location].filter(Boolean).join(" · ") || "неизвестное устройство";
+  if (S.guardStrict && u.unconfirmed && !guardAllowed()) {
+    try { await client.invoke(new TG.Api.account.ResetAuthorization({ hash: u.hash })); notifyOS("🛡 Чужой вход выкинут", where); return info("🛡 Чужой вход выкинут", `Кто-то вошёл в твой Telegram: ${where}.\nСтрогий режим сразу его выкинул.\n\nЕсли это был не ты — смени облачный пароль (☰ → 🛡 Защита аккаунта).`); }
+    catch (e) { /* не вышло — спрошу */ }
+  }
+  notifyOS("⚠️ Новый вход в Telegram", where);
+  const r = await modal("⚠️ Новый вход в твой Telegram", `${where}\n${u.date ? new Date(u.date * 1000).toLocaleString("ru") : ""}\n\nЭто ты?`, [["✅ Это я", "me"], ["🚫 Нет — выкинуть", "kick"]], { sticky: true });
+  try {
+    if (r === "kick") { await client.invoke(new TG.Api.account.ResetAuthorization({ hash: u.hash })); await info("🛡 Выкинут", "Этот вход завершён. Советую сменить облачный пароль и включить строгий режим (☰ → 🛡 Защита аккаунта)."); }
+    else if (u.unconfirmed) await client.invoke(new TG.Api.account.ChangeAuthorizationSettings({ hash: u.hash, confirmed: true }));
+  } catch (e) { info("Не получилось", String(e.errorMessage || e.message) + (/FRESH_RESET/.test(String(e.errorMessage || e.message)) ? "\n\nЭтот вход VortexGram сделан меньше суток назад — Telegram пока не даёт ему выкидывать других. Выкини чужой вход из обычного Telegram." : "")); }
+}
+// кто-то запросил СБРОС облачного пароля (7 дней ожидания) — сам ты этого не делал, раз сидишь здесь
+let resetChecked = 0;
+async function checkPasswordReset() {
+  if (isBot || !client || Date.now() - resetChecked < 10 * 60e3) return; resetChecked = Date.now();
+  const pw = await (async () => client.invoke(new TG.Api.account.GetPassword()))().catch(() => null);
+  if (!pw?.pendingResetDate) return;
+  const when = new Date(pw.pendingResetDate * 1000).toLocaleString("ru");
+  if (S.guardStrict) { await client.invoke(new TG.Api.account.DeclinePasswordReset()).catch(() => {}); return info("🛡 Сброс пароля отменён", `Кто-то запросил сброс твоего облачного пароля (сработал бы ${when}). Строгий режим его отменил.`); }
+  if (await modal("⚠️ Запрошен сброс облачного пароля", `Кто-то запросил сброс облачного пароля Telegram. Он сработает ${when}.\n\nЕсли это не ты — отмени.`, [["Это я", false], ["🛡 Отменить сброс", true]], { sticky: true }))
+    { await client.invoke(new TG.Api.account.DeclinePasswordReset()).catch((e) => toast("Не получилось: " + e.message)); toast("🛡 Сброс отменён"); }
+}
+async function sessionsDialog() {
+  const res = await client.invoke(new TG.Api.account.GetAuthorizations()).catch((e) => { info("📱 Мои входы", "Не удалось получить список: " + e.message); return null; });
+  if (!res) return;
+  const list = res.authorizations || [];
+  const d = document.createElement("div");
+  const ago = (t) => t ? new Date(t * 1000).toLocaleString("ru", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  d.innerHTML = `<div class="hint">Все устройства, где открыт твой Telegram. Незнакомое — выкидывай.</div>` + list.map((a, i) => `<div class="secrow ${a.current ? "ok" : a.unconfirmed ? "bad" : ""}"><b>${a.current ? "📍 Это устройство: " : a.unconfirmed ? "⚠️ " : ""}${esc(a.appName || "")} ${esc(a.appVersion || "")}</b><small>${esc([a.deviceModel, a.platform, a.systemVersion].filter(Boolean).join(", "))}<br>${esc([a.country, a.region].filter(Boolean).join(", "))} · активен ${ago(a.dateActive)} · вход ${ago(a.dateCreated)}</small>${a.current ? "" : `<button class="flat" data-k="${i}" style="margin-top:.4em;color:#ef4444">🚫 Выкинуть</button>`}</div>`).join("")
+    + (list.length > 1 ? '<button id="sskall" class="lgbtn" style="margin-top:.5em;color:#ef4444">🚫<span>Выкинуть всех, кроме этого устройства<small>Включая твои другие устройства — на них нужно будет войти заново</small></span></button>' : "");
+  d.querySelectorAll("[data-k]").forEach((b) => (b.onclick = async () => { const a = list[+b.dataset.k]; try { await client.invoke(new TG.Api.account.ResetAuthorization({ hash: a.hash })); b.closest(".secrow").remove(); toast("🚫 Выкинут: " + (a.deviceModel || a.appName)); } catch (e) { toast(/FRESH_RESET/.test(String(e.errorMessage || e.message)) ? "Этот вход VortexGram новее суток — Telegram пока не даёт выкидывать" : "Не получилось: " + (e.errorMessage || e.message), 5000); } }));
+  d.querySelector("#sskall")?.addEventListener("click", async () => { if (!(await modal("🚫 Выкинуть всех?", "Все устройства, кроме этого, выйдут из Telegram (и твой push-сервер тоже — его нужно будет настроить заново).", [["Отмена", false], ["Выкинуть", true]]))) return; try { await client.invoke(new TG.Api.auth.ResetAuthorizations()); toast("🚫 Все другие входы завершены"); document.querySelectorAll(".modal").forEach((m) => m.remove()); } catch (e) { toast("Не получилось: " + (e.errorMessage || e.message), 5000); } });
+  await modal("📱 Мои входы (" + list.length + ")", d, [["Закрыть", null]]);
+}
+async function guardDialog() {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap">Строгий режим:
+• новый вход в твой Telegram (не подтверждённый тобой) — выкидывается сразу, за секунды;
+• запрос сброса облачного пароля — отменяется сам;
+• работает и когда приложение закрыто — на твоём push-сервере.
+
+Сам входишь на новом устройстве? Сначала нажми «🔓 Я вхожу на новом устройстве» — 10 минут новые входы не выкидываются.</div>`;
+  const r = await modal("🛡 Сторож входов", d, [["Закрыть", null], ["🔓 Я вхожу на новом устройстве (10 мин)", "allow"], [S.guardStrict ? "Выключить строгий режим" : "✅ Включить строгий режим", "toggle"]]);
+  if (r === "toggle") { S.guardStrict = !S.guardStrict; save(); toast(S.guardStrict ? "🛡 Строгий режим включён" : "Строгий режим выключен"); }
+  if (r === "allow") { S.guardAllowUntil = Date.now() + 10 * 60e3; save(); toast("🔓 10 минут новые входы не выкидываются — входи на новом устройстве", 5000); }
+  if (r) pushCfgRefresh();
+}
+// ---------- 🧩 ключ на 3 части (схема Шамира 2 из 3): любая одна часть — 0% информации, любые две — ключ ----------
+// Части делаются из уже зашифрованного ключа, так что и с двумя частями нужно ещё кодовое слово.
+const GF = (() => { const exp = new Uint8Array(512), log = new Uint8Array(256); let x = 1; for (let i = 0; i < 255; i++) { exp[i] = x; log[x] = i; x ^= x << 1; if (x & 256) x ^= 0x11b; } for (let i = 255; i < 512; i++) exp[i] = exp[i - 255];
+  return { mul: (a, b) => (a && b ? exp[log[a] + log[b]] : 0), div: (a, b) => (a ? exp[log[a] + 255 - log[b]] : 0) }; })();
+function shamirSplit(bytes) { // 3 части, порог 2: f(x) = s + r·x
+  const r = crypto.getRandomValues(new Uint8Array(bytes.length));
+  return [1, 2, 3].map((x) => { const o = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i++) o[i] = bytes[i] ^ GF.mul(r[i], x); return o; });
+}
+function shamirJoin(x1, y1, x2, y2) { // интерполяция Лагранжа в x=0
+  const l1 = GF.div(x2, x1 ^ x2), l2 = GF.div(x1, x1 ^ x2), o = new Uint8Array(y1.length);
+  for (let i = 0; i < o.length; i++) o[i] = GF.mul(y1[i], l1) ^ GF.mul(y2[i], l2); return o;
+}
+async function splitKeyDialog(text) {
+  const id = b64u(crypto.getRandomValues(new Uint8Array(4)));
+  const parts = shamirSplit(te.encode(text)).map((p, i) => `VGSH1.${id}.${i + 1}.${b64u(p)}`);
+  const names = ["📧 На почту", "📱 На второе устройство / файл", "📄 На бумагу (QR) — в надёжное место"];
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="white-space:pre-wrap">Ключ разделён на 3 части. Для входа нужны ЛЮБЫЕ ДВЕ + кодовое слово.
+Одна часть сама по себе бесполезна: взломают почту — там только 1 часть, этого мало.
+Храни части в разных местах. Сам ключ целиком после этого лучше удалить.</div>` + parts.map((p, i) => `<div class="secrow"><b>Часть ${i + 1} из 3 — ${names[i]}</b><small style="word-break:break-all">${esc(p.slice(0, 40))}…</small><div style="display:flex;gap:.4em;flex-wrap:wrap;margin-top:.4em"><button class="flat" data-copy="${i}">📋 Копировать</button><button class="flat" data-file="${i}">💾 Файл</button>${i === 0 ? '<button class="flat" data-mail="0">📧 Отправить на почту</button>' : ""}${i === 2 ? '<button class="flat" data-print="2">🖨 Распечатать</button>' : ""}</div></div>`).join("");
+  d.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(parts[+b.dataset.copy]).then(() => toast("Часть " + (+b.dataset.copy + 1) + " скопирована"))));
+  d.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => { const i = +b.dataset.file, a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([parts[i] + "\n"], { type: "text/plain" })); a.download = `VortexGram-chast-${i + 1}-iz-3.vgshard`; a.click(); }));
+  d.querySelector("[data-mail]")?.addEventListener("click", () => { const to = S.recEmail || ""; const a = document.createElement("a"); a.href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent("VortexGram — часть 1 из 3 резервного ключа") + "&body=" + encodeURIComponent("Часть 1 из 3 резервного ключа VortexGram. Одна часть бесполезна: для входа нужны две части и кодовое слово. Никогда не храни другие части и кодовое слово в этой почте.\n\n" + parts[0] + "\n"); a.click(); });
+  d.querySelector("[data-print]")?.addEventListener("click", () => { const w = window.open("", "_blank"); if (!w) return toast("Разреши всплывающие окна"); w.document.write(`<title>VortexGram — часть 3 из 3</title><body style="font:16px sans-serif;padding:2em"><h2>VortexGram — часть 3 из 3 резервного ключа</h2><p>Для входа нужны две любые части и кодовое слово. Храни этот лист отдельно от других частей.</p><p style="font:13px monospace;word-break:break-all;border:1px solid #000;padding:1em">${esc(parts[2])}</p><script>print()<\/script></body>`); w.document.close(); });
+  await modal("🧩 Ключ на 3 части", d, [["Готово", true]]);
+}
+function joinShards(raw) { // текст с двумя-тремя частями → исходный ключ VGKEY1
+  const sh = [...raw.matchAll(/VGSH1\.([\w-]+)\.([123])\.([\w-]+)/g)].map((m) => ({ id: m[1], x: +m[2], y: unb64u(m[3]) }));
+  if (sh.length < 2) return null;
+  const a = sh[0], b = sh.find((z) => z.id === a.id && z.x !== a.x);
+  if (!b) throw new Error("Части от разных ключей или одна и та же часть дважды");
+  return td.decode(shamirJoin(a.x, a.y, b.x, b.y));
+}
 // 🔍 проверить ключ, созданный раньше (до 5.27 отметка «ключ создан» не ставилась): только расшифровка здесь, без входа
 async function verifyBackupKey() {
   const d = document.createElement("div");
   d.innerHTML = `<div class="hint">Выбери файл ключа или вставь текст (начинается с VGKEY1.) и введи кодовое слово. Ключ только проверяется на этом устройстве — никуда не отправляется, вход не выполняется.</div>
     <button id="vkpick" style="margin:.4em 0">📂 Выбрать файл</button>
-    <textarea id="vktext" rows="3" placeholder="VGKEY1.…" style="width:100%"></textarea>
+    <textarea id="vktext" rows="3" placeholder="VGKEY1.… — или две части VGSH1.… (каждую с новой строки)" style="width:100%"></textarea>
     <input id="vkpass" type="password" placeholder="Кодовое слово" autocomplete="current-password" style="margin-top:.4em">`;
-  d.querySelector("#vkpick").onclick = () => { const f = document.createElement("input"); f.type = "file"; f.onchange = async () => { const x = f.files?.[0]; if (x) d.querySelector("#vktext").value = (await x.text()).trim(); }; f.click(); };
+  d.querySelector("#vkpick").onclick = () => { const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.onchange = async () => { const t = []; for (const x of f.files || []) t.push((await x.text()).trim()); if (t.length) d.querySelector("#vktext").value = t.join("\n"); }; f.click(); };
   if (!(await modal("🔍 Проверить мой ключ", d, [["Отмена", false], ["Проверить", true]]))) return;
-  const mm = d.querySelector("#vktext").value.trim().match(/VGKEY1\.([\w-]+)\.([\w-]+)/), pass = d.querySelector("#vkpass").value;
+  let raw = d.querySelector("#vktext").value.trim(); const pass = d.querySelector("#vkpass").value;
+  try { const j = joinShards(raw); if (j) raw = j; } catch (e) { return info("🧩 Части ключа", e.message); }
+  const mm = raw.match(/VGKEY1\.([\w-]+)\.([\w-]+)/);
   if (!mm) return info("🔍 Ключ", "Это не ключ VortexGram — он начинается с VGKEY1.");
   let k; try { toast("Проверяю…", 4000); k = JSON.parse(td.decode(await aesDec(await keyFromPass(pass, unb64u(mm[1])), mm[2]))); }
   catch { return info("🔍 Ключ", "Кодовое слово не подходит к этому ключу. Проверь раскладку и большие/маленькие буквы."); }
@@ -3064,7 +3156,9 @@ async function verifyBackupKey() {
   if (S.session && !same(k.session, S.session) && !same(k.session, client?.session?.save?.() || "")) { if (!(await modal("🔍 Ключ от другого входа", "Кодовое слово правильное ✅, но ключ сделан для другого входа (другого устройства или старой сессии). Возможно, он уже не работает.\n\nЛучше создай новый ключ для этого устройства.", [["Понятно", false], ["Всё равно отметить", true]]))) return; }
   S.bkAt = k.created || Date.now(); S.bkChecked = Date.now(); save();
   const weak = codeWordWeak(pass);
-  await info("✅ Ключ в порядке", "Кодовое слово подходит, ключ отмечен в «Защите аккаунта»." + (weak ? "\n\n⚠️ Но кодовое слово слабое (" + weak + "). Если будешь хранить ключ на почте — лучше создай новый с более сильным словом." : ""));
+  const fromShards = !/VGKEY1\./.test(d.querySelector("#vktext").value);
+  const r = await modal("✅ Ключ в порядке", "Кодовое слово подходит, ключ отмечен в «Защите аккаунта»." + (weak ? "\n\n⚠️ Но кодовое слово слабое (" + weak + "). Если будешь хранить ключ на почте — лучше создай новый с более сильным словом." : "") + (fromShards ? "" : "\n\n🧩 Можно разделить этот ключ на 3 части — тогда взлом почты ничего не даст."), [["Готово", false], ...(fromShards ? [] : [["🧩 Разделить на 3 части", true]])]);
+  if (r) splitKeyDialog(mm[0]);
 }
 // 🔐 включить облачный пароль Telegram (двухэтапная проверка) — без почты
 async function enableCloudPassword() {
@@ -3085,10 +3179,13 @@ async function securityCenter() {
   d.innerHTML = (pw ? row(pw.hasPassword, "Облачный пароль Telegram", pw.hasPassword ? "Включён — без него в аккаунт не войти даже с кодом из SMS" : "Не включён. Это пароль самого Telegram, а не кодовое слово ключа — кто узнает код из SMS, тот войдёт")
     + row(pw.hasRecovery ? true : pw.emailUnconfirmedPattern ? null : false, "Резервная почта Telegram", pw.hasRecovery ? "Подключена" + (S.recEmail ? ": " + maskEmail(S.recEmail) : "") + " — восстановит забытый облачный пароль" : pw.emailUnconfirmedPattern ? "Ждёт кода подтверждения (" + esc(pw.emailUnconfirmedPattern) + ")" : "Нет — забудешь облачный пароль, восстановить будет нечем")
     : '<div class="hint">Не удалось получить данные от Telegram — проверь интернет.</div>')
+    + row(S.guardStrict ? true : false, "Сторож входов", S.guardStrict ? "Строгий режим: чужие входы выкидываются за секунды, сброс пароля отменяется" + (S.pushKey ? " — и когда приложение закрыто" : " — пока приложение открыто (для 24/7 нужен свой push-сервер)") : "Выключен — о новом входе спрошу «Это ты?», но сам не выкину")
     + row(S.bkAt ? true : null, "Резервный ключ + кодовое слово", S.bkAt ? (S.bkChecked ? "Проверен " + new Date(S.bkChecked).toLocaleDateString("ru") : "Создан " + new Date(S.bkAt).toLocaleDateString("ru")) + " — вход без кодов и паролей" : "Неизвестно: ключ хранится только у тебя, а ключи до версии 5.27 не отмечались. Есть ключ — нажми «Проверить мой ключ»")
     + `<div style="display:flex;flex-direction:column;gap:.5em;margin-top:.8em">
       <button id="scmail" class="lgbtn">📧<span>${pw?.hasRecovery ? "Сменить" : "Подключить"} резервную почту<small>${pw?.hasPassword ? "Нужен облачный пароль" : "Заодно включим облачный пароль"}</small></span></button>
       ${pw && !pw.hasPassword ? '<button id="scpw" class="lgbtn">🔐<span>Включить облачный пароль Telegram<small>Двухэтапная проверка — самая важная защита</small></span></button>' : ""}
+      <button id="scguard" class="lgbtn">🛡<span>Сторож входов<small>${S.guardStrict ? "Строгий режим включён" : "Включить строгий режим"}</small></span></button>
+      <button id="scsess" class="lgbtn">📱<span>Мои входы<small>Все устройства с твоим Telegram — выкинуть чужие</small></span></button>
       <button id="sccheck" class="lgbtn">🔍<span>Проверить мой ключ<small>Ключ и кодовое слово — только проверка, без входа</small></span></button>
       <button id="sckey" class="lgbtn">🔑<span>${S.bkAt ? "Создать новый" : "Создать"} резервный ключ<small>Можно отправить себе на почту — зашифрованным</small></span></button></div>
     <details style="margin-top:.8em"><summary>🔒 Почему это нельзя перехватить</summary><div class="hint" style="white-space:pre-wrap;margin-top:.4em">• На почту уходят только: зашифрованный ключ и коды Telegram для восстановления пароля.
@@ -3097,6 +3194,8 @@ async function securityCenter() {
 • Взломали почту? Там лежит только шифр — без кодового слова он бесполезен. А сбросить облачный пароль через почту можно только вместе с кодом входа, который приходит в Telegram/по SMS.
 • Слабое место одно: почта + SIM-карта вместе. Поэтому поставь на почту свой пароль и двухфакторную защиту.</div></details>`;
   d.querySelector("#scmail").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); setRecoveryEmail().then(() => securityCenter()); };
+  d.querySelector("#scguard").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); guardDialog().then(() => securityCenter()); };
+  d.querySelector("#scsess").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); sessionsDialog(); };
   d.querySelector("#sccheck").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); verifyBackupKey().then(() => securityCenter()); };
   d.querySelector("#scpw")?.addEventListener("click", () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); enableCloudPassword().then(() => securityCenter()); });
   d.querySelector("#sckey").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); backupKeyDialog().then(() => securityCenter()); };
@@ -3107,11 +3206,13 @@ async function loginWithBackupKey() {
   d.innerHTML = `<div class="hint">Выбери файл ключа (VortexGram-vhod.vgkey) или вставь текст ключа (начинается с VGKEY1.)</div>
     <div class="hint" style="color:var(--red);margin:.3em 0">⚠️ Только если на старом устройстве VortexGram больше не работает — иначе Telegram может выкинуть оба.</div>
     <button id="bkpick" style="margin:.4em 0">📂 Выбрать файл</button>
-    <textarea id="bktext" rows="3" placeholder="VGKEY1.…" style="width:100%"></textarea>
+    <textarea id="bktext" rows="3" placeholder="VGKEY1.… — или две части VGSH1.… (каждую с новой строки)" style="width:100%"></textarea>
     <input id="bkpass" type="password" placeholder="Кодовое слово" autocomplete="current-password" style="margin-top:.4em">`;
-  d.querySelector("#bkpick").onclick = () => { const f = document.createElement("input"); f.type = "file"; f.onchange = async () => { const x = f.files?.[0]; if (x) d.querySelector("#bktext").value = (await x.text()).trim(); }; f.click(); };
+  d.querySelector("#bkpick").onclick = () => { const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.onchange = async () => { const t = []; for (const x of f.files || []) t.push((await x.text()).trim()); if (t.length) d.querySelector("#bktext").value = t.join("\n"); }; f.click(); };
   if (!(await modal("🔑 Войти резервным ключом", d, [["Отмена", false], ["Войти", true]]))) return;
-  const raw = d.querySelector("#bktext").value.trim(), pass = d.querySelector("#bkpass").value;
+  let raw = d.querySelector("#bktext").value.trim(); const pass = d.querySelector("#bkpass").value;
+  try { const j = joinShards(raw); if (j) raw = j; } catch (e) { return info("🧩 Части ключа", e.message); }
+  if (/VGSH1\./.test(raw) && !/VGKEY1\./.test(raw)) return info("🧩 Части ключа", "Нужны ДВЕ части из трёх — вставь их обе (каждую с новой строки).");
   const mm = raw.match(/VGKEY1\.([\w-]+)\.([\w-]+)/);
   if (!mm) return info("🔑 Ключ", "Это не ключ VortexGram — он начинается с VGKEY1.");
   let k;
@@ -3175,7 +3276,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.35.4"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.36.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3604,7 +3705,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.35.4" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.36.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3672,7 +3773,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.35.4");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.36.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3689,7 +3790,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.35.4");
+  VLmod = VLmod || await import("./voicelab.js?v=5.36.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3701,7 +3802,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.35.4");
+  RXmod = RXmod || await import("./relax.js?v=5.36.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
