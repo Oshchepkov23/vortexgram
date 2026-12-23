@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.37.0";
-import * as P from "./privacy.js?v=5.37.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.37.0";
+import * as V from "./voice.js?v=5.37.1";
+import * as P from "./privacy.js?v=5.37.1";
+import { THEMES, applyTheme } from "./themes.js?v=5.37.1";
 
-const TG_URL = "./vendor/telegram.js?v=5.37.0";
+const TG_URL = "./vendor/telegram.js?v=5.37.1";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.37.0";
+const APP_VERSION = "5.37.1";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -780,7 +780,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.37.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.37.1").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1857,7 +1857,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.1");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1886,7 +1886,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.1");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1895,7 +1895,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.1"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2111,7 +2111,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.0");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.1");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3353,7 +3353,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.1"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3782,7 +3782,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.1" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3850,7 +3850,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.37.0");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.37.1");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3867,7 +3867,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.37.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.37.1");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3879,7 +3879,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.37.0");
+  RXmod = RXmod || await import("./relax.js?v=5.37.1");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -4060,15 +4060,23 @@ document.addEventListener("visibilitychange", syncCallUI); addEventListener("pag
 // ---------- 📐 адаптация под экран: клавиатура, «пустота» под полем ввода, поворот ----------
 (() => {
   const vv = window.visualViewport, root = document.documentElement;
+  const editing = () => { const a = document.activeElement; return !!a && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|file|submit)$/.test(a.type)) || a.isContentEditable); };
   const fit = () => {
+    // высоту «по клавиатуре» беру ТОЛЬКО когда реально что-то печатают. Иначе — весь экран:
+    // iPad после возврата из другого приложения (Фото) или закрытия клавиатуры иногда не сообщает новую высоту,
+    // и приложение оставалось «сжатым» в полоску сверху (5.32–5.37). Исправлено.
     const h = vv ? vv.height : innerHeight;
-    root.style.setProperty("--vvh", Math.round(h) + "px");
+    if (editing() && vv && h > 150 && h < innerHeight - 80) root.style.setProperty("--vvh", Math.round(h) + "px");
+    else root.style.removeProperty("--vvh");
     // iPhone/iPad при открытой клавиатуре сдвигает всю страницу вверх — возвращаю её на место
     if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
     root.classList.toggle("kbd", !!vv && innerHeight - vv.height > 120);
   };
-  vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); addEventListener("resize", fit); addEventListener("orientationchange", () => setTimeout(fit, 300));
-  document.addEventListener("focusin", () => setTimeout(fit, 60)); document.addEventListener("focusout", () => setTimeout(fit, 60));
+  vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); addEventListener("resize", fit); addEventListener("orientationchange", () => { setTimeout(fit, 300); setTimeout(fit, 900); });
+  const later = () => { fit(); for (const t of [80, 300, 700, 1500]) setTimeout(fit, t); }; // iOS сообщает размеры с опозданием
+  document.addEventListener("focusin", later); document.addEventListener("focusout", later);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") later(); });
+  addEventListener("pageshow", later); addEventListener("focus", later);
   fit();
   // нельзя «тянуть» то, что не прокручивается (поле ввода, шапка, панели) — иначе видна пустота за приложением
   const canScroll = (el, dy) => {
