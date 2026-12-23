@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.37.4";
-import * as P from "./privacy.js?v=5.37.4";
-import { THEMES, applyTheme } from "./themes.js?v=5.37.4";
+import * as V from "./voice.js?v=5.37.5";
+import * as P from "./privacy.js?v=5.37.5";
+import { THEMES, applyTheme } from "./themes.js?v=5.37.5";
 
-const TG_URL = "./vendor/telegram.js?v=5.37.4";
+const TG_URL = "./vendor/telegram.js?v=5.37.5";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.37.4";
+const APP_VERSION = "5.37.5";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -780,7 +780,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.37.4").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.37.5").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1857,7 +1857,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.4");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.5");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1886,7 +1886,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.4");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.5");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1895,7 +1895,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.4"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.5"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2112,7 +2112,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.4");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.5");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3062,6 +3062,48 @@ function codeWordWeak(w, email = "") { // сильное кодовое слов
   const loc = email.split("@")[0].toLowerCase(); if (loc.length > 3 && w.toLowerCase().includes(loc)) return "не используй в нём адрес почты";
   return "";
 }
+// 📧 отправка письма самому себе: Gmail / Outlook / «Поделиться» / Почта Apple; запоминает, что сработало
+const MAIL_WAYS = {
+  gmail: { t: "Gmail", app: (to, su, b) => `googlegmail:///co?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(su)}&body=${encodeURIComponent(b)}`, web: (to, su, b) => `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(b)}` },
+  outlook: { t: "Outlook", app: (to, su, b) => `ms-outlook://compose?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(su)}&body=${encodeURIComponent(b)}`, web: (to, su, b) => `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(to)}&subject=${encodeURIComponent(su)}&body=${encodeURIComponent(b)}` },
+  share: { t: "Поделиться" },
+  mail: { t: "Почта (системная)" },
+};
+const isTouchDev = () => /iPad|iPhone|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+function openUrlQuiet(url) { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; if (/^https?:/.test(url)) a.target = "_blank"; document.body.appendChild(a); a.click(); a.remove(); }
+// ушли ли мы в другое приложение за ms (страница спряталась) — значит, открылось
+const leftApp = (ms) => new Promise((res) => { if (document.hidden) return res(true); let done = false; const on = () => { if (document.hidden && !done) { done = true; res(true); } }; document.addEventListener("visibilitychange", on); window.addEventListener("pagehide", on); setTimeout(() => { if (!done) { done = true; document.removeEventListener("visibilitychange", on); res(false); } }, ms); });
+async function sendMailTo(to, subject, body, opts = {}) {
+  const tryWay = async (w) => {
+    if (w === "share") { if (!navigator.share) return false; try { await navigator.share({ title: subject, text: (to ? "Кому: " + to + "\n\n" : "") + body }); return true; } catch (e) { return e?.name === "AbortError" ? "cancel" : false; } }
+    if (w === "mail") { openUrlQuiet("mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body)); return isTouchDev() ? await leftApp(4000) : true; }
+    const m = MAIL_WAYS[w]; if (!m) return false;
+    if (!isTouchDev()) { openUrlQuiet(m.web(to, subject, body)); return true; } // ПК: веб-версия в новой вкладке
+    openUrlQuiet(m.app(to, subject, body)); return await leftApp(4000);
+  };
+  // запомненный способ — сразу
+  if (S.mailWay && !opts.choose) { const r = await tryWay(S.mailWay); if (r === true || r === "cancel") return r === true; toast("Не открылось через " + MAIL_WAYS[S.mailWay].t + " — выбери другой способ", 3500); }
+  const dom = (to.split("@")[1] || "").toLowerCase();
+  const order = /gmail|googlemail/.test(dom) ? ["gmail", "share", "outlook", "mail"] : /outlook|hotmail|live\.|msn/.test(dom) ? ["outlook", "share", "gmail", "mail"] : ["share", "gmail", "outlook", "mail"];
+  const ico = { gmail: "📨", outlook: "📬", share: "📤", mail: "✉️" };
+  const sub = { gmail: isTouchDev() ? "Откроет приложение Gmail" : "Откроет Gmail в браузере", outlook: isTouchDev() ? "Откроет приложение Outlook" : "Откроет Outlook в браузере", share: "Выбери любое приложение: Gmail, Почта, Заметки…", mail: "Встроенная почта устройства" };
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint">Через что отправить письмо${to ? " на <b>" + esc(to) + "</b>" : ""}? Запомню выбор — дальше одна кнопка.</div><div style="display:flex;flex-direction:column;gap:.5em;margin-top:.6em">`
+    + order.filter((w) => w !== "share" || navigator.share).map((w, i) => `<button class="lgbtn" data-way="${w}">${ico[w]}<span>${MAIL_WAYS[w].t}${i === 0 ? " — советую" : ""}<small>${sub[w]}</small></span></button>`).join("")
+    + `<button class="lgbtn" data-way="copy">📋<span>Скопировать текст<small>Вставишь в письмо сам</small></span></button></div>`;
+  const copyIt = async () => { try { await navigator.clipboard.writeText((to ? "Кому: " + to + "\nТема: " + subject + "\n\n" : "") + body); toast("📋 Скопировано — открой почту, «Написать» и вставь", 4500); } catch { toast("Не удалось скопировать"); } return "cancel"; };
+  let chosen = null;
+  const mp = modal("📧 Отправить на почту", d, [["Отмена", null]]);
+  // открываю прямо в нажатии: iPad пускает в «Поделиться» и в другие приложения только сразу после касания
+  d.querySelectorAll("[data-way]").forEach((b) => (b.onclick = () => { const w = b.dataset.way; chosen = { w, p: w === "copy" ? copyIt() : tryWay(w) }; d.closest(".modal")?.querySelector(".btns button")?.click(); }));
+  await mp;
+  if (!chosen) return false;
+  const pick = chosen.w, r = await chosen.p;
+  if (r === true) { S.mailWay = pick; save(); toast("📧 Письмо открыто в " + MAIL_WAYS[pick].t + " — нажми «Отправить»", 4000); return true; }
+  if (r === "cancel") return false;
+  if (await modal("Не открылось", MAIL_WAYS[pick].t + (pick === "gmail" || pick === "outlook" ? " не установлен или не открылся." : " не сработала.") + "\n\nВыбрать другой способ?", [["Нет", false], ["Выбрать", true]])) return sendMailTo(to, subject, body, { choose: true });
+  return false;
+}
 async function mailKey(text, word = "") {
   let to = S.recEmail || "";
   if (!to) { to = ((await ask("📧 Резервная почта", "На какую почту отправить зашифрованную копию ключа? Лучше — твоя личная почта с паролем и двухфакторной защитой.", { value: "" })) || "").trim(); if (!to) return; }
@@ -3070,9 +3112,7 @@ async function mailKey(text, word = "") {
   if (weak && !(await modal("⚠️ Кодовое слово слабое", "Ключ на почте защищает только кодовое слово, а оно " + weak + ".\n\nЕсли почту взломают, слабое слово могут подобрать. Лучше создай ключ заново с более сильным словом.", [["Отмена", false], ["Всё равно отправить", true]]))) return;
   S.recEmail = to; save();
   const body = "Резервная копия входа VortexGram (зашифрована).\n\nБез кодового слова она бесполезна: это не пароль и не код — открыть её можно только в VortexGram → «🔑 Войти резервным ключом» + кодовое слово.\n\n⚠️ НИКОГДА не пиши кодовое слово в письмах, сообщениях и заметках рядом с этим ключом.\n\n" + text + "\n";
-  const a = document.createElement("a"); // ссылкой, а не location.href — страница приложения не перезагружается
-  a.href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent("VortexGram — резервная копия (зашифрована)") + "&body=" + encodeURIComponent(body);
-  a.click();
+  return sendMailTo(to, "VortexGram — резервная копия (зашифрована)", body);
   toast("📧 Откроется Почта — нажми «Отправить» самому себе", 5000);
 }
 // 📧 помощник выбора почты: Telegram не отдаёт адрес целиком (даже владельцу) — только маску вида v•••@gmail.com.
@@ -3223,7 +3263,7 @@ async function splitKeyDialog(text) {
 Храни части в разных местах. Сам ключ целиком после этого лучше удалить.</div>` + parts.map((p, i) => `<div class="secrow"><b>Часть ${i + 1} из 3 — ${names[i]}</b><small style="word-break:break-all">${esc(p.slice(0, 40))}…</small><div style="display:flex;gap:.4em;flex-wrap:wrap;margin-top:.4em"><button class="flat" data-copy="${i}">📋 Копировать</button><button class="flat" data-file="${i}">💾 Файл</button>${i === 0 ? '<button class="flat" data-mail="0">📧 Отправить на почту</button>' : ""}${i === 2 ? '<button class="flat" data-print="2">🖨 Распечатать</button>' : ""}</div></div>`).join("");
   d.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(parts[+b.dataset.copy]).then(() => toast("Часть " + (+b.dataset.copy + 1) + " скопирована"))));
   d.querySelectorAll("[data-file]").forEach((b) => (b.onclick = () => { const i = +b.dataset.file, a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([parts[i] + "\n"], { type: "text/plain" })); a.download = `VortexGram-chast-${i + 1}-iz-3.vgshard`; a.click(); }));
-  d.querySelector("[data-mail]")?.addEventListener("click", () => { const to = S.recEmail || ""; const a = document.createElement("a"); a.href = "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent("VortexGram — часть 1 из 3 резервного ключа") + "&body=" + encodeURIComponent("Часть 1 из 3 резервного ключа VortexGram. Одна часть бесполезна: для входа нужны две части и кодовое слово. Никогда не храни другие части и кодовое слово в этой почте.\n\n" + parts[0] + "\n"); a.click(); });
+  d.querySelector("[data-mail]")?.addEventListener("click", async () => { let to = S.recEmail || ""; if (!to) { to = ((await ask("📧 Почта", "На какую почту отправить часть 1?", { value: "" })) || "").trim(); if (!EMAIL_RE.test(to)) return; S.recEmail = to; save(); } sendMailTo(to, "VortexGram — часть 1 из 3 резервного ключа", "Часть 1 из 3 резервного ключа VortexGram. Одна часть бесполезна: для входа нужны две части и кодовое слово. Никогда не храни другие части и кодовое слово в этой почте.\n\n" + parts[0] + "\n"); });
   d.querySelector("[data-print]")?.addEventListener("click", () => { const w = window.open("", "_blank"); if (!w) return toast("Разреши всплывающие окна"); w.document.write(`<title>VortexGram — часть 3 из 3</title><body style="font:16px sans-serif;padding:2em"><h2>VortexGram — часть 3 из 3 резервного ключа</h2><p>Для входа нужны две любые части и кодовое слово. Храни этот лист отдельно от других частей.</p><p style="font:13px monospace;word-break:break-all;border:1px solid #000;padding:1em">${esc(parts[2])}</p><script>print()<\/script></body>`); w.document.close(); });
   await modal("🧩 Ключ на 3 части", d, [["Готово", true]]);
 }
@@ -3286,7 +3326,7 @@ async function securityCenter() {
       <button id="scguard" class="lgbtn">🛡<span>Сторож входов<small>${S.guardStrict ? "Строгий режим включён" : "Включить строгий режим"}</small></span></button>
       <button id="scsess" class="lgbtn">📱<span>Мои входы<small>Все устройства с твоим Telegram — выкинуть чужие</small></span></button>
       <button id="sccheck" class="lgbtn">🔍<span>Проверить мой ключ<small>Проверка без входа — и отправка старого ключа на почту</small></span></button>
-      <button id="sckey" class="lgbtn">🔑<span>${S.bkAt ? "Создать новый" : "Создать"} резервный ключ<small>Можно отправить себе на почту — зашифрованным</small></span></button></div>
+      <button id="sckey" class="lgbtn">🔑<span>${S.bkAt ? "Создать новый" : "Создать"} резервный ключ<small>Можно отправить себе на почту — зашифрованным</small></span></button>${S.mailWay ? `<button id="scway" class="lgbtn">📮<span>Письма отправляются через ${MAIL_WAYS[S.mailWay]?.t || S.mailWay}<small>Нажми, чтобы в следующий раз выбрать заново</small></span></button>` : ""}</div>
     <details style="margin-top:.8em"><summary>🔒 Почему это нельзя перехватить</summary><div class="hint" style="white-space:pre-wrap;margin-top:.4em">• На почту уходят только: зашифрованный ключ и коды Telegram для восстановления пароля.
 • Кодовое слово, облачный пароль, коды входа и сам вход в открытом виде никуда не отправляются — ни на почту, ни на сервер, ни автору VortexGram.
 • Ключ зашифрован AES-256 с 600 000 раундами защиты от подбора. Без кодового слова (10+ символов, буквы и цифры) его не открыть.
@@ -3297,6 +3337,7 @@ async function securityCenter() {
   d.querySelector("#scsess").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); sessionsDialog(); };
   d.querySelector("#sccheck").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); verifyBackupKey().then(() => securityCenter()); };
   d.querySelector("#scpw")?.addEventListener("click", () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); enableCloudPassword().then(() => securityCenter()); });
+  d.querySelector("#scway")?.addEventListener("click", () => { S.mailWay = null; save(); document.querySelectorAll(".modal").forEach((m) => m.remove()); toast("📮 В следующий раз спрошу, через что отправить"); securityCenter(); });
   d.querySelector("#sckey").onclick = () => { document.querySelectorAll(".modal").forEach((m) => m.remove()); backupKeyDialog().then(() => securityCenter()); };
   await modal("🛡 Защита аккаунта", d, [["Закрыть", null]]);
 }
@@ -3375,7 +3416,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.4"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.5"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3804,7 +3845,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.4" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.5" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3872,7 +3913,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.37.4");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.37.5");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3889,7 +3930,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.37.4");
+  VLmod = VLmod || await import("./voicelab.js?v=5.37.5");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3901,7 +3942,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.37.4");
+  RXmod = RXmod || await import("./relax.js?v=5.37.5");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

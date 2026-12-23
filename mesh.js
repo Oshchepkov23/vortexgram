@@ -12,7 +12,7 @@
 //    Промежуточные устройства пересылают, но прочитать не могут.
 //  • Анти-спам: лимит сообщений с одного ключа в минуту, проверка времени, размера и подписи до пересылки.
 //  • Хранение: история на устройстве в IndexedDB, зашифрована ключом сейфа, если стоит пароль VortexGram.
-import { decodeQR } from "./qrscan.js?v=5.37.4";
+import { decodeQR } from "./qrscan.js?v=5.37.5";
 
 const te = new TextEncoder(), td = new TextDecoder();
 const b64u = (b) => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
