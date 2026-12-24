@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.37.5";
-import * as P from "./privacy.js?v=5.37.5";
-import { THEMES, applyTheme } from "./themes.js?v=5.37.5";
+import * as V from "./voice.js?v=5.38.0";
+import * as P from "./privacy.js?v=5.38.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.38.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.37.5";
+const TG_URL = "./vendor/telegram.js?v=5.38.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.37.5";
+const APP_VERSION = "5.38.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -506,7 +506,7 @@ async function dbClear() { return idb(tx("readwrite").clear()); }
 // ================= Telegram =================
 let client, me, ghostTimer, isBot = false;
 const chats = new Map(); // key -> {key, title, entity, dialog, unread, last, date, isUser, ava}
-let current = null, replyTo = null, editId = null;
+let current = null, replyTo = null, editId = null, vgKbdFit = null;
 const nameCache = new Map();
 
 function msgKind(m) {
@@ -780,7 +780,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.37.5").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.38.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -955,6 +955,7 @@ async function bubble(c, m, rec) {
   if (vp) bindVoice(c, m, b);
   if (rich) { if (kind === "sticker" || (kind === "dice" && !text)) { b.classList.add("stk"); row.classList.add("stkrow"); } renderRich(c, m, kind, b.querySelector(".media.rich"), b).catch((e) => console.warn("media", e)); }
   onHold(b, (x, y) => msgMenu(x, y, c, m, text, rec));
+  swipeReply(row, b, m, text, !!m && !isBot && !rec?.deleted);
   const pf = b.querySelector("[data-prof]");
   if (pf) pf.onclick = (e) => { e.stopPropagation(); (async () => profileOpen(m.sender || (await m.getSender())))().catch((er) => toast("Не получилось открыть профиль: " + er.message)); };
   row.append(b); return row;
@@ -1119,6 +1120,41 @@ async function profileOpen(ent) {
     };
   } else B.remove();
 }
+// ↩️ ответ на сообщение (из меню и свайпом): поле ввода сразу видно над клавиатурой
+function startReply(m, text) {
+  editId = null; replyTo = m.id;
+  $("#replytext").textContent = "↩️ Ответ: " + (text || "медиа").slice(0, 60);
+  $("#replybar").classList.remove("hidden");
+  const i = $("#input"); i.focus({ preventScroll: true });
+  vgKbdFit?.(); try { navigator.vibrate?.(10); } catch { /* */ }
+}
+// свайп сообщения влево (или вправо) — ответить, как в Telegram
+function swipeReply(row, b, m, text, live) {
+  if (!live) return;
+  let x0 = 0, y0 = 0, dx = 0, mode = 0, hit = false, ico = null;
+  const reset = () => { b.style.transition = "transform .18s ease"; b.style.transform = ""; if (ico) { ico.style.transition = "opacity .18s"; ico.style.opacity = "0"; const k = ico; setTimeout(() => k.remove(), 200); ico = null; } setTimeout(() => (b.style.transition = ""), 200); };
+  row.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0], el = e.target;
+    mode = 0; dx = 0; hit = false; x0 = t.clientX; y0 = t.clientY;
+    if (x0 < 22 || x0 > innerWidth - 22) mode = -1; // от самого края — это жест системы «Назад»
+    if (el.closest?.("input[type=range],audio,video,canvas,[data-touch],.rring,.vplay")) mode = -1; // перемотка голосовых/видео
+  }, { passive: true });
+  row.addEventListener("touchmove", (e) => {
+    if (mode < 0 || e.touches.length !== 1) return;
+    const t = e.touches[0], ddx = t.clientX - x0, ddy = t.clientY - y0;
+    if (!mode) { if (Math.abs(ddy) > 12 && Math.abs(ddy) > Math.abs(ddx)) { mode = -1; return; } if (Math.abs(ddx) > 14 && Math.abs(ddx) > Math.abs(ddy) * 1.4) { mode = 1; ico = document.createElement("div"); ico.className = "swrep" + (ddx < 0 ? " r" : " l"); ico.textContent = "↩️"; row.append(ico); } else return; }
+    if (e.cancelable) e.preventDefault();
+    dx = Math.max(-90, Math.min(90, ddx * 0.7));
+    b.style.transform = `translateX(${dx}px)`;
+    const p = Math.min(1, Math.abs(dx) / 60);
+    if (ico) { ico.style.opacity = String(p); ico.style.transform = `translateY(-50%) scale(${0.6 + p * 0.5})`; }
+    if (!hit && Math.abs(dx) >= 60) { hit = true; try { navigator.vibrate?.(12); } catch { /* */ } }
+    else if (hit && Math.abs(dx) < 60) hit = false;
+  }, { passive: false });
+  const end = () => { if (mode === 1) { const go = hit; reset(); if (go) startReply(m, text); } mode = 0; };
+  row.addEventListener("touchend", end, { passive: true }); row.addEventListener("touchcancel", () => { if (mode === 1) reset(); mode = 0; }, { passive: true });
+}
 // ---------- меню сообщения как в Telegram: зажать (или правая кнопка мыши) ----------
 const QUICK_RX = ["👍", "❤️", "🔥", "😂", "😮", "😢", "🙏", "👎"];
 function msgMenu(x, y, c, m, text, rec) {
@@ -1128,7 +1164,7 @@ function msgMenu(x, y, c, m, text, rec) {
   const ch = c.entity?.className === "Channel", uname = c.entity?.username;
   const canEdit = live && m.out && (text || m.media) && !m.fwdFrom && (c.key === "me" || Date.now() / 1000 - m.date < 48 * 3600);
   const items = [
-    live && ["↩️", "Ответить", () => { editId = null; replyTo = m.id; $("#replytext").textContent = "↩️ Ответ: " + (text || "медиа").slice(0, 60); $("#replybar").classList.remove("hidden"); $("#input").focus(); }],
+    live && ["↩️", "Ответить", () => startReply(m, text)],
     canEdit && ["✏️", "Изменить", () => { replyTo = null; editId = m.id; $("#replytext").textContent = "✏️ Изменение сообщения"; $("#replybar").classList.remove("hidden"); const i = $("#input"); i.value = text; autosize(); i.focus(); }],
     live && ["📌", m.pinned ? "Открепить" : "Закрепить", () => pinMsg(c, m)],
     text && ["📋", "Копировать", () => navigator.clipboard.writeText(text).then(() => toast("Скопировано"))],
@@ -1857,7 +1893,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.37.5");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.38.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1886,7 +1922,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.37.5");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.38.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1895,7 +1931,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.37.5"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.38.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2112,7 +2148,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.37.5");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.38.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3416,7 +3452,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.37.5"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.38.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3845,7 +3881,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.37.5" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.38.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3913,7 +3949,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.37.5");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.38.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3930,7 +3966,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.37.5");
+  VLmod = VLmod || await import("./voicelab.js?v=5.38.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3942,7 +3978,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.37.5");
+  RXmod = RXmod || await import("./relax.js?v=5.38.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -4129,14 +4165,21 @@ document.addEventListener("visibilitychange", syncCallUI); addEventListener("pag
     // iPad после возврата из другого приложения (Фото) или закрытия клавиатуры иногда не сообщает новую высоту,
     // и приложение оставалось «сжатым» в полоску сверху (5.32–5.37). Исправлено.
     const h = vv ? vv.height : innerHeight;
-    if (editing() && vv && h > 150 && h < innerHeight - 80) root.style.setProperty("--vvh", Math.round(h) + "px");
+    const kb = editing() && vv && h > 150 && h < innerHeight - 80;
+    if (kb) root.style.setProperty("--vvh", Math.round(h) + "px");
     else root.style.removeProperty("--vvh");
+    // iPad при фокусе из меню («Ответить») сдвигает видимую область вниз, и поле ввода оказывалось под клавиатурой —
+    // ставлю приложение ровно туда, где сейчас видимая часть экрана
+    const off = kb && Math.abs((vv.scale || 1) - 1) < 0.01 ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    if (off) root.style.setProperty("--vvt", off + "px"); else root.style.removeProperty("--vvt");
+    root.classList.toggle("vvshift", !!off);
     // iPhone/iPad при открытой клавиатуре сдвигает всю страницу вверх — возвращаю её на место
     if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
     root.classList.toggle("kbd", !!vv && innerHeight - vv.height > 120);
   };
   vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit); addEventListener("resize", fit); addEventListener("orientationchange", () => { setTimeout(fit, 300); setTimeout(fit, 900); });
   const later = () => { fit(); for (const t of [80, 300, 700, 1500]) setTimeout(fit, t); }; // iOS сообщает размеры с опозданием
+  vgKbdFit = () => { later(); for (const t of [120, 450, 1000, 2000]) setTimeout(() => { fit(); const m = $("#msgs"); if (m && m.scrollHeight - m.scrollTop - m.clientHeight < 400) m.scrollTop = m.scrollHeight; }, t); };
   document.addEventListener("focusin", later); document.addEventListener("focusout", later);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") later(); });
   addEventListener("pageshow", later); addEventListener("focus", later);

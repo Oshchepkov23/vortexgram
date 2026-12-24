@@ -440,6 +440,10 @@ input[type=range] { padding: 0; }
 #netbar { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); z-index: 45; background: #eab308; color: #1a1300; font-weight: 600; font-size: .85em; padding: .35em .9em; border-radius: 999px; box-shadow: 0 4px 16px #0006; cursor: pointer; max-width: 92vw; text-align: center; }
 .row.pending .bub { opacity: .75; border: 1px dashed color-mix(in srgb, var(--fg) 40%, transparent); }
 #testpill { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 6px); left: 8px; z-index: 46; background: #ef4444; color: #fff; font-weight: 800; font-size: .72em; padding: .3em .7em; border-radius: 999px; cursor: pointer; opacity: .9; }
+html.vvshift #app { transform: translateY(var(--vvt, 0px)); }
+.row { position: relative; touch-action: pan-y; }
+.swrep { position: absolute; top: 50%; transform: translateY(-50%) scale(.6); width: 2em; height: 2em; border-radius: 50%; display: grid; place-items: center; background: var(--card, #222); opacity: 0; pointer-events: none; font-size: 1.05em; }
+.swrep.r { right: .3em; } .swrep.l { left: .3em; }
 </style>
 </head>
 <body>
@@ -493,6 +497,6 @@ input[type=range] { padding: 0; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.37.5"></script>
+<script type="module" src="app.js?v=5.38.0"></script>
 </body>
 </html>
