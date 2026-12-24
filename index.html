@@ -444,6 +444,12 @@ html.vvshift #app { transform: translateY(var(--vvt, 0px)); }
 .row { position: relative; touch-action: pan-y; }
 .swrep { position: absolute; top: 50%; transform: translateY(-50%) scale(.6); width: 2em; height: 2em; border-radius: 50%; display: grid; place-items: center; background: var(--card, #222); opacity: 0; pointer-events: none; font-size: 1.05em; }
 .swrep.r { right: .3em; } .swrep.l { left: .3em; }
+#reccancel { flex: none; border: 1px solid var(--red, #e5484d); color: var(--red, #e5484d); background: transparent; border-radius: 1.2em; padding: .45em .9em; font: inherit; font-weight: 600; min-height: 2.6em; cursor: pointer; }
+#reccancel:active { background: rgba(229, 72, 77, .15); }
+#recbar { min-width: 0; overflow: hidden; }
+#recvoice { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.recording #attach, body.recording #roundbtn, body.recording #send { display: none; }
+body.recording #mic { color: var(--accent, #4ea4f6); font-size: 1.35em; }
 </style>
 </head>
 <body>
@@ -488,7 +494,7 @@ html.vvshift #app { transform: translateY(var(--vvt, 0px)); }
     <div id="inputbar" class="hidden">
       <button class="flat" id="attach" title="Файл">📎</button>
       <textarea id="input" rows="1" placeholder="Сообщение…"></textarea>
-      <div id="recbar" class="hidden"><div class="dot"></div><span id="rectime">0:00</span><span id="recvoice" style="color:var(--dim);font-weight:400"></span></div>
+      <div id="recbar" class="hidden"><button id="reccancel" type="button" aria-label="Отменить запись">🗑 Отмена</button><div class="dot"></div><span id="rectime">0:00</span><span id="recvoice" style="color:var(--dim);font-weight:400"></span></div>
       <button class="flat" id="roundbtn" title="Видеосообщение (кружок)">⭕</button>
       <button class="flat" id="mic" title="Голосовое с эффектом">🎙</button>
       <button class="flat" id="send" title="Отправить">➤</button>
@@ -497,6 +503,6 @@ html.vvshift #app { transform: translateY(var(--vvt, 0px)); }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.38.0"></script>
+<script type="module" src="app.js?v=5.38.1"></script>
 </body>
 </html>
