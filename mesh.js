@@ -12,7 +12,7 @@
 //    Промежуточные устройства пересылают, но прочитать не могут.
 //  • Анти-спам: лимит сообщений с одного ключа в минуту, проверка времени, размера и подписи до пересылки.
 //  • Хранение: история на устройстве в IndexedDB, зашифрована ключом сейфа, если стоит пароль VortexGram.
-import { decodeQR } from "./qrscan.js?v=5.38.1";
+import { decodeQR } from "./qrscan.js?v=5.39.0";
 
 const te = new TextEncoder(), td = new TextDecoder();
 const b64u = (b) => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -177,6 +177,18 @@ function closeLink(link) {
   if (LINKS.delete(link)) { API.toast("📡 Устройство отключилось", 2500); render(); }
 }
 const newPC = () => new RTCPeerConnection({ iceServers: [] }); // только локальная сеть, никаких внешних серверов
+// Браузеры прячут адрес устройства в сети под временным именем «xxx.local», пока у страницы нет доступа к камере
+// или микрофону. На точке доступа с телефона и во многих Wi-Fi такие имена НЕ находятся — устройства не видят друг друга.
+// Поэтому пока узнаю свой адрес, держу камеру (она нужна для QR) или, если её нет, на пару секунд беру микрофон.
+async function unlockAddr(have) {
+  if (have && have.getTracks().some((t) => t.readyState === "live")) return { stream: have, own: false };
+  for (const c of [{ video: { facingMode: "environment" } }, { audio: true }]) {
+    try { const st = await navigator.mediaDevices?.getUserMedia(c); if (st) return { stream: st, own: true }; } catch { /* нет доступа — пробую дальше */ }
+  }
+  return { stream: null, own: false };
+}
+const hidden = (code) => (code.split("|")[6] || "").split(",").every((c) => /\.local\b/i.test(c));
+const HIDDEN_TXT = "Браузер не дал узнать адрес устройства в сети (нет доступа к камере и микрофону). На некоторых сетях из-за этого устройства не найдут друг друга.\n\nЕсли не подключится: разреши камеру или микрофон для VortexGram (Настройки → Safari/Chrome → Камера/Микрофон) и попробуй ещё раз.";
 function waitIce(pc) {
   return new Promise((r) => {
     if (pc.iceGatheringState === "complete") return r();
@@ -214,23 +226,30 @@ function waitOpen(link, ms = 30000) {
 }
 // A: показываю свой QR, потом сканирую ответ
 async function pairShow() {
-  let cam = null; try { cam = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: "environment" } }); } catch { /* без камеры — останется код текстом */ }
+  const un = await unlockAddr(null); let cam = un.stream && un.stream.getVideoTracks().length ? un.stream : null;
   const pc = newPC(), link = { pc, dc: pc.createDataChannel("vgmesh", { ordered: true }), open: false };
   attach(link);
   await pc.setLocalDescription(await pc.createOffer()); await waitIce(pc);
-  let code; try { code = compact(pc.localDescription.sdp, "o"); } catch (e) { cam?.getTracks().forEach((t) => t.stop()); pc.close(); return API.info("📡 Рядом", e.message); }
+  let code; try { code = compact(pc.localDescription.sdp, "o"); } catch (e) { un.stream?.getTracks().forEach((t) => t.stop()); pc.close(); return API.info("📡 Рядом", e.message); }
+  if (!cam) un.stream?.getTracks().forEach((t) => t.stop()); // микрофон был нужен только чтобы узнать адрес
+  window.__vgHidden = hidden(code);
+  if (window.__vgHidden) API.toast("⚠️ Адрес устройства скрыт браузером — может не подключиться (разреши камеру или микрофон)", 6000);
   const ans = await showCode("1/2 · Покажи этот QR второму устройству", "На втором: «📡 Рядом» → «➕ Подключить» → «📷 Сканировать». Потом нажми «Дальше» и отсканируй его ответ.", code, true);
   if (!ans) { cam?.getTracks().forEach((t) => t.stop()); return closeLink(link); }
   const answer = ans === "scan" ? await scan("2/2 · Наведи камеру на QR второго устройства", cam) : ans;
   cam?.getTracks().forEach((t) => t.stop());
   if (!answer) return closeLink(link);
   try { const ex = expand(answer, "active"); if (ex.role !== "a") throw new Error("это QR-приглашение, а нужен ответ второго устройства"); await pc.setRemoteDescription({ type: "answer", sdp: ex.sdp }); API.toast("Соединяю…", 4000); await waitOpen(link); }
-  catch (e) { closeLink(link); return API.info("📡 Не подключилось", e.message + "\n\nОба устройства должны быть в одной Wi-Fi сети (интернет не нужен) или одно раздаёт точку доступа."); }
+  catch (e) { closeLink(link); return API.info("📡 Не подключилось", e.message + "\n\nОба устройства должны быть в одной Wi-Fi сети (интернет не нужен) или одно раздаёт точку доступа, а второе к ней подключено." + (window.__vgHidden ? "\n\n" + HIDDEN_TXT : "")); }
 }
 // B: сканирую приглашение и показываю ответ
 async function pairScan(pre) {
-  const offer = pre || (await scan("Наведи камеру на QR первого устройства"));
-  if (!offer) return;
+  let cam = null;
+  if (!pre) { try { cam = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } }); } catch { /* сканер сам скажет */ } }
+  const offer = pre || (await scan("Наведи камеру на QR первого устройства", cam));
+  const stopAll = (u) => { cam?.getTracks().forEach((t) => t.stop()); u?.own && u.stream?.getTracks().forEach((t) => t.stop()); };
+  if (!offer) return stopAll();
+  const un = await unlockAddr(cam);
   const pc = newPC(), link = { pc, dc: null, open: false };
   pc.ondatachannel = (e) => { link.dc = e.channel; attach(link); };
   try {
@@ -238,10 +257,13 @@ async function pairScan(pre) {
     await pc.setRemoteDescription({ type: "offer", sdp: ex.sdp });
     await pc.setLocalDescription(await pc.createAnswer()); await waitIce(pc);
     const code = compact(pc.localDescription.sdp, "a");
+    stopAll(un); // адрес уже в ответе — камера/микрофон больше не нужны
+    window.__vgHidden = hidden(code);
+    if (window.__vgHidden) API.toast("⚠️ Адрес устройства скрыт браузером — может не подключиться (разреши камеру или микрофон)", 6000);
     showCode("2/2 · Покажи этот QR первому устройству", "Пусть первое устройство отсканирует его. Соединение произойдёт само.", code, false);
     await waitOpen(link, 120000);
     document.querySelector("#meshcode")?.remove();
-  } catch (e) { pc.close(); document.querySelector("#meshcode")?.remove(); API.info("📡 Не подключилось", e.message); }
+  } catch (e) { stopAll(un); pc.close(); document.querySelector("#meshcode")?.remove(); API.info("📡 Не подключилось", e.message + "\n\nОба устройства должны быть в одной Wi-Fi сети (интернет не нужен) или одно раздаёт точку доступа, а второе к ней подключено." + (window.__vgHidden ? "\n\n" + HIDDEN_TXT : "")); }
 }
 // окно с QR и кодом текстом
 function showCode(title, hint, code, needAnswer) {
