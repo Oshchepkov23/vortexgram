@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.39.2";
-import * as P from "./privacy.js?v=5.39.2";
-import { THEMES, applyTheme } from "./themes.js?v=5.39.2";
+import * as V from "./voice.js?v=5.40.0";
+import * as P from "./privacy.js?v=5.40.0";
+import { THEMES, applyTheme } from "./themes.js?v=5.40.0";
 
-const TG_URL = "./vendor/telegram.js?v=5.39.2";
+const TG_URL = "./vendor/telegram.js?v=5.40.0";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.39.2";
+const APP_VERSION = "5.40.0";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -597,8 +597,10 @@ function qrQuickCheck() {
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden || !client || S.session) return;
     try {
-      const r = await client.invoke(new TG.Api.auth.ExportLoginToken({ apiId: Number(S.apiId), apiHash: S.apiHash, exceptIds: [] }));
-      if (r.className === "auth.LoginTokenSuccess" && (await client.checkAuthorization())) { S.session = client.session.save(); save(); location.reload(); }
+      let r = await client.invoke(new TG.Api.auth.ExportLoginToken({ apiId: Number(S.apiId), apiHash: S.apiHash, exceptIds: [] }));
+      // новый аккаунт часто живёт в другом дата-центре — Telegram отвечает «перейди туда» (LoginTokenMigrateTo)
+      if (r.className === "auth.LoginTokenMigrateTo") { await client._switchDC(r.dcId); r = await client.invoke(new TG.Api.auth.ImportLoginToken({ token: r.token })); }
+      if (r.className === "auth.LoginTokenSuccess" && (await client.checkAuthorization())) { S.session = client.session.save(); save(); toast("✅ Вход выполнен", 1500); setTimeout(() => location.reload(), 400); }
     } catch { /* нужен облачный пароль или другой дата-центр — это обработает основной вход */ }
   });
 }
@@ -623,20 +625,59 @@ async function codeHelp(signup) {
 // приложениях (Telegram и Telegram X); из сторонних клиентов, веба и ПК регистрация закрыта — SMS просто не приходит.
 // Поэтому веду в официальное приложение, а потом обратно — вход по QR (это Telegram разрешает всем клиентам).
 async function signupGuide() {
-  const ua = navigator.userAgent, ios = /iPad|iPhone|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)), android = /Android/.test(ua);
-  const apps = ios ? [["Telegram (App Store)", "https://apps.apple.com/app/telegram-messenger/id686449807"]]
-    : android ? [["Telegram X (Google Play)", "https://play.google.com/store/apps/details?id=org.thunderdog.challegram"], ["Telegram (Google Play)", "https://play.google.com/store/apps/details?id=org.telegram.messenger"]]
-    : [["Telegram для iPhone/iPad", "https://apps.apple.com/app/telegram-messenger/id686449807"], ["Telegram X для Android", "https://play.google.com/store/apps/details?id=org.thunderdog.challegram"]];
+  const ua = navigator.userAgent, ios = /iPad|iPhone|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)), android = /Android/.test(ua), mobile = ios || android;
+  const PLAY_X = "https://play.google.com/store/apps/details?id=org.thunderdog.challegram", PLAY_TG = "https://play.google.com/store/apps/details?id=org.telegram.messenger", APPSTORE = "https://apps.apple.com/app/telegram-messenger/id686449807";
+  // Android: открыть установленное приложение, а если его нет — сразу Google Play
+  const intent = (pkg, play, path = "") => `intent://${path}#Intent;scheme=tg;package=${pkg};S.browser_fallback_url=${encodeURIComponent(play)};end`;
+  const tips = `<details style="margin-top:.7em"><summary style="cursor:pointer;font-weight:600">❓ Не приходит код при регистрации?</summary><ol style="margin:.4em 0 0 1.1em;padding:0;line-height:1.5">
+    <li><b>Выключи VPN / прокси</b> на время регистрации: Telegram часто не шлёт SMS, если страна интернета не совпадает со страной сим-карты.</li>
+    ${android ? "<li><b>Попробуй другое официальное приложение</b>: не прошло в Telegram — попробуй в Telegram X (и наоборот).</li>" : "<li><b>Попробуй с другого устройства</b>: телефон с Android и Telegram X или другой iPhone — аккаунт потом откроется везде.</li>"}
+    <li><b>Дождись звонка</b>: если SMS нет 2 минуты, не закрывай окно в Telegram — он сам предложит входящий звонок или звонок-сброс (код — последние цифры номера).</li>
+    <li>Много попыток подряд — подожди несколько часов; или номер другого оператора.</li></ol></details>`;
+  const step = (txt) => `<ol style="margin:.4em 0 0 1.1em;padding:0;line-height:1.5">${txt}</ol>`;
   const d = document.createElement("div");
-  d.innerHTML = `<div class="hint" style="line-height:1.45">Telegram сейчас разрешает <b>создавать новые аккаунты только в своих официальных приложениях</b> на телефоне или планшете${android ? " — Telegram X или Telegram" : ""}. Из других программ, сайта и компьютера регистрация закрыта самим Telegram — поэтому SMS не приходит.<br><br><b>Как сделать:</b><ol style="margin:.4em 0 0 1.1em;padding:0"><li>Установи официальное приложение (кнопка ниже).</li><li>Создай в нём аккаунт: номер → код → имя.</li><li>Вернись сюда и войди: если Telegram на <b>другом</b> устройстве — отсканируй QR (<i>Настройки → Устройства → Подключить устройство</i>); если на <b>этом же</b> — кнопка «📲 Telegram на этом же iPhone/iPad».</li></ol><br>Готово — дальше пользуешься VortexGram, а официальное приложение можно удалить. Аккаунт и вход полностью законные, ничего не блокируется.</div>
-  <div style="display:flex;flex-direction:column;gap:.5em;margin-top:.7em">${apps.map(([t, u]) => `<a class="lgbtn main" href="${u}" target="_blank" rel="noopener" style="text-decoration:none">⬇️<span>${t}<small>Официальное приложение Telegram</small></span></a>`).join("")}
-  <button class="lgbtn" data-g="qr">🔳<span>Я создал аккаунт — войти</span></button>
-  <button class="lgbtn flat" data-g="try">📝<span>Всё равно попробовать здесь<small>Обычно Telegram не пропускает</small></span></button></div>`;
+  if (mobile) {
+    d.innerHTML = `<div class="hint" style="line-height:1.45">Новый аккаунт Telegram разрешает создавать <b>только в своих официальных приложениях</b> — поэтому сначала там, потом сюда.${step(`<li>Открой ${android ? "Telegram X или Telegram" : "Telegram"} (кнопка ниже) и создай аккаунт: номер → код → имя.</li><li>Вернись сюда и нажми <b>«Я создал аккаунт — войти»</b>, затем подтверди вход в Telegram.</li>`)}</div>
+    <div style="display:flex;flex-direction:column;gap:.5em;margin-top:.7em">
+      ${android ? `<a class="lgbtn main" href="${intent("org.thunderdog.challegram", PLAY_X)}" style="text-decoration:none">⚡<span>Открыть Telegram X — рекомендуется<small>Нет на телефоне — откроется Google Play</small></span></a>
+      <a class="lgbtn" href="${intent("org.telegram.messenger", PLAY_TG)}" style="text-decoration:none">✈️<span>Открыть обычный Telegram<small>Нет на телефоне — откроется Google Play</small></span></a>`
+      : `<button class="lgbtn main" data-g="ios">✈️<span>Открыть Telegram<small>Нет на устройстве — откроется App Store (бесплатно)</small></span></button>`}
+      <button class="lgbtn main" data-g="back" style="margin-top:.4em;font-size:1.05em">✅<span><b>Я создал аккаунт — войти в VortexGram</b><small>${android ? "Подтвердишь вход в Telegram или Telegram X" : "Подтвердишь вход в Telegram"}</small></span></button>
+      ${android ? '<div data-g="pick" style="display:none;gap:.5em"><button class="lgbtn" data-g="viax">⚡<span>Через Telegram X</span></button><button class="lgbtn" data-g="viatg">✈️<span>Через Telegram</span></button></div>' : ""}
+    </div>${tips}
+    <button class="lgbtn flat" data-g="try" style="margin-top:.6em">📝<span>Всё равно попробовать здесь<small>Обычно Telegram не пропускает</small></span></button>`;
+  } else {
+    d.innerHTML = `<div class="hint" style="line-height:1.45">На компьютере Telegram новые аккаунты <b>не создаёт</b> (так решил сам Telegram) — создай его на телефоне и войди сюда по QR-коду.${step(`<li>На телефоне установи официальный Telegram (на Android можно Telegram X) и создай аккаунт.</li><li>В Telegram на телефоне: <b>Настройки → Устройства → Подключить устройство</b>.</li><li>Наведи камеру телефона на QR-код на этом экране — вход выполнится сам.</li>`)}</div>
+    <div style="display:flex;flex-direction:column;gap:.5em;margin-top:.7em">
+      <button class="lgbtn main" data-g="qr">🔳<span><b>Показать QR-код для входа</b><small>Обновляется сам каждые ~30 секунд</small></span></button>
+      <a class="lgbtn" href="${APPSTORE}" target="_blank" rel="noopener" style="text-decoration:none">⬇️<span>Telegram для iPhone / iPad</span></a>
+      <a class="lgbtn" href="${PLAY_X}" target="_blank" rel="noopener" style="text-decoration:none">⬇️<span>Telegram X для Android</span></a>
+    </div>${tips}
+    <button class="lgbtn flat" data-g="try" style="margin-top:.6em">📝<span>Всё равно попробовать здесь<small>Обычно Telegram не пропускает</small></span></button>`;
+  }
   let pick = null;
   const mp = modal("📝 Новый аккаунт Telegram", d, [["Закрыть", null]]);
-  d.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { pick = b.dataset.g; d.closest(".modal")?.querySelector(".btns button")?.click(); }));
+  const close = () => d.closest(".modal")?.querySelector(".btns button")?.click();
+  const goLogin = (pkg) => { // прямо в нажатии: iPad/Android пускают в другое приложение только сразу после касания
+    const l = window.__vgLoginLink;
+    if (!l) {
+      if (!$("#qr") || $("#qr").classList.contains("hidden")) { sessionStorage.setItem("vgShowGuide", "1"); sessionStorage.removeItem("vgSignup"); history.replaceState(null, "", location.pathname); location.reload(); return; } // открыто из окна кода — перехожу к входу по QR
+      toast("⏳ Готовлю вход — нажми ещё раз через пару секунд", 3000); return;
+    }
+    qrQuickCheck(); // вернёшься из Telegram — VortexGram сам заберёт вход (и сменит дата-центр, если нужно)
+    if (pkg) location.href = `intent://${l.slice(5)}#Intent;scheme=tg;package=${pkg};S.browser_fallback_url=${encodeURIComponent(pkg.includes("thunderdog") ? PLAY_X : PLAY_TG)};end`;
+    else location.href = l;
+  };
+  d.querySelectorAll("[data-g]").forEach((b) => (b.onclick = async () => {
+    const g = b.dataset.g;
+    if (g === "ios") { location.href = "tg://"; if (!(await leftApp(1800))) location.href = APPSTORE; return; } // Telegram не установлен — App Store
+    if (g === "back") { if (android) { if (!window.__vgLoginLink) return goLogin(); const p = d.querySelector("[data-g=pick]"); p.style.display = "flex"; b.style.display = "none"; return; } return goLogin(); }
+    if (g === "viax") return goLogin("org.thunderdog.challegram");
+    if (g === "viatg") return goLogin("org.telegram.messenger");
+    pick = g; close();
+  }));
   await mp;
-  if (pick === "qr") { sessionStorage.removeItem("vgSignup"); history.replaceState(null, "", location.pathname); location.reload(); }
+  if (pick === "qr") $("#qr")?.scrollIntoView({ block: "center", behavior: "smooth" });
   if (pick === "try") { sessionStorage.setItem("vgSignup", "1"); location.hash = "phone"; location.reload(); }
 }
 async function loginScreen() {
@@ -765,6 +806,8 @@ async function loginScreen() {
       qrCode: async (code) => {
         const link = "tg://login?token=" + b64url(code.token); await drawQR($("#qr"), link);
         // Telegram на этом же устройстве: камера не нужна — открываю ссылку входа прямо в Telegram
+        window.__vgLoginLink = link; // для мастера регистрации: «Я создал аккаунт — войти»
+        if (sessionStorage.getItem("vgShowGuide")) { sessionStorage.removeItem("vgShowGuide"); setTimeout(signupGuide, 300); }
         const sb = $("#bysame"); if (sb) { sb.classList.remove("hidden"); sb.onclick = () => { location.href = link; }; }
         qrQuickCheck();
       },
@@ -823,7 +866,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.39.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.40.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1936,7 +1979,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.39.2");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.40.0");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1965,7 +2008,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.39.2");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.40.0");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1974,7 +2017,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.39.2"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.40.0"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2191,7 +2234,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.39.2");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.40.0");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3495,7 +3538,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.39.2"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.40.0"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3926,7 +3969,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.39.2" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.40.0" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3994,7 +4037,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.39.2");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.40.0");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4011,7 +4054,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.39.2");
+  VLmod = VLmod || await import("./voicelab.js?v=5.40.0");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4023,7 +4066,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.39.2");
+  RXmod = RXmod || await import("./relax.js?v=5.40.0");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();

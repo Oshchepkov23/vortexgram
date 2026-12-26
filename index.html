@@ -330,6 +330,7 @@ body.shielded::after { content: "🔒 VortexGram"; position: fixed; inset: 0; di
 .lgbtn { display: flex; align-items: center; gap: .7em; text-align: left; width: 100%; min-height: 3.3em; padding: .6em 1em; border-radius: 16px; font-size: 1em; }
 .lgbtn > span { display: flex; flex-direction: column; flex: 1; min-width: 0; } .lgbtn small { font-size: .75em; opacity: .75; font-weight: 400; }
 .lgbtn.hidden { display: none; }
+a.lgbtn { box-sizing: border-box; color: inherit; background: var(--side); border: 1px solid var(--acc); text-decoration: none; cursor: pointer; font-weight: 600; } a.lgbtn small { font-weight: 400; }
 .lgnew { border: 1.5px solid #22c55e; background: color-mix(in srgb, #22c55e 14%, var(--side)); }
 .lgmore { display: flex; flex-direction: column; gap: .5em; }
 .lgbtn.flat { background: transparent; border: 1px solid var(--border); }
@@ -503,6 +504,6 @@ body.recording #mic { color: var(--accent, #4ea4f6); font-size: 1.35em; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.39.2"></script>
+<script type="module" src="app.js?v=5.40.0"></script>
 </body>
 </html>
