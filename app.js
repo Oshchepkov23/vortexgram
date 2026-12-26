@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.39.1";
-import * as P from "./privacy.js?v=5.39.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.39.1";
+import * as V from "./voice.js?v=5.39.2";
+import * as P from "./privacy.js?v=5.39.2";
+import { THEMES, applyTheme } from "./themes.js?v=5.39.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.39.1";
+const TG_URL = "./vendor/telegram.js?v=5.39.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.39.1";
+const APP_VERSION = "5.39.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -209,8 +209,10 @@ async function phoneLogin(signupFlow, stepOf) {
     d.innerHTML = (signupFlow ? '<div class="stepill">Шаг 2 из 3</div>' : "") + `<div class="hint">${h.how}</div>`
       + (h.url ? `<button id="cfrag" class="flat" style="margin:.4em 0">💎 Открыть fragment.com</button>` : "")
       + (h.firebase ? "" : `<input id="ccode" class="bigin${h.kind === "code" ? " code" : ""}" ${h.kind === "code" ? 'inputmode="numeric" autocomplete="one-time-code" placeholder="• • • • •"' : 'autocomplete="off" placeholder="слово из SMS"'} style="margin-top:.6em">`)
-      + `<div class="hint" id="cnext" style="margin-top:.5em;color:var(--dim)">${sent.nextType ? "Не приходит? Можно прислать по-другому: " + nextName + (sent.timeout ? ` (через <span id="ctm">${sent.timeout}</span> с)` : "") : "Не приходит? Подожди минуту и проверь ещё раз."}</div>`;
+      + `<div class="hint" id="cnext" style="margin-top:.5em;color:var(--dim)">${sent.nextType ? "Не приходит? Можно прислать по-другому: " + nextName + (sent.timeout ? ` (через <span id="ctm">${sent.timeout}</span> с)` : "") : "Не приходит? Подожди минуту и проверь ещё раз."}</div>`
+      + `<button id="chelp" type="button" class="flat lgsmall" style="margin-top:.4em">❓ Код не приходит — что делать</button>`;
     d.querySelector("#cfrag")?.addEventListener("click", () => window.open(h.url, "_blank"));
+    d.querySelector("#chelp")?.addEventListener("click", () => codeHelp(signupFlow));
     let tmr = null; const tm = d.querySelector("#ctm"); if (tm) tmr = setInterval(() => { const v = +tm.textContent - 1; tm.textContent = Math.max(0, v); if (v <= 0) clearInterval(tmr); }, 1000);
     const r = await modal(h.firebase ? "🛡 Нужен другой способ" : "🔢 Код", d, [["Отмена", null], ...(sent.nextType || h.firebase ? [["📩 Прислать по-другому", "resend"]] : []), ...(h.firebase ? [] : [["Войти", "ok"]])], { sticky: true });
     clearInterval(tmr);
@@ -600,6 +602,23 @@ function qrQuickCheck() {
     } catch { /* нужен облачный пароль или другой дата-центр — это обработает основной вход */ }
   });
 }
+// ❓ код не приходит: понятные шаги (ничего не меняет во входе — только подсказка поверх окна кода)
+async function codeHelp(signup) {
+  const d = document.createElement("div");
+  d.innerHTML = `<div class="hint" style="line-height:1.5">${signup ? "<b>Новый аккаунт Telegram разрешает создавать только в своих официальных приложениях</b> (Telegram, Telegram X). Из VortexGram и других программ код для регистрации обычно не приходит.<br><br>" : ""}<b>Попробуй по порядку:</b><ol style="margin:.3em 0 0 1.1em;padding:0">
+    <li>Код часто приходит <b>не в SMS, а в Telegram</b> на другом устройстве, где ты уже вошёл (чат «Telegram» с синей галочкой).</li>
+    <li><b>Выключи VPN</b>, вставь в телефон сим-карту с этим номером.</li>
+    <li>Нажми «📩 Прислать по-другому» — звонок вместо SMS.</li>
+    <li>Если пробовал много раз — <b>подожди несколько часов</b>: Telegram временно перестаёт слать коды.</li>
+    <li>Номер другого оператора (Kyivstar, Vodafone, lifecell).</li>
+    <li>Поддержка Telegram: telegram.org/support</li></ol></div>
+    ${signup ? '<button class="lgbtn main" data-h="guide" style="margin-top:.6em">📲<span>Создать в Telegram X / Telegram и войти сюда<small>Самый надёжный способ</small></span></button>' : ""}`;
+  let go = false;
+  const mp = modal("❓ Код не приходит", d, [["Понятно", null]]);
+  d.querySelector("[data-h=guide]")?.addEventListener("click", () => { go = true; d.closest(".modal")?.querySelector(".btns button")?.click(); });
+  await mp;
+  if (go) signupGuide();
+}
 // 📝 Новый аккаунт. Telegram специально разрешает СОЗДАВАТЬ аккаунты только в своих официальных мобильных
 // приложениях (Telegram и Telegram X); из сторонних клиентов, веба и ПК регистрация закрыта — SMS просто не приходит.
 // Поэтому веду в официальное приложение, а потом обратно — вход по QR (это Telegram разрешает всем клиентам).
@@ -804,7 +823,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.39.1").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.39.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1917,7 +1936,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.39.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.39.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -1946,7 +1965,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.39.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.39.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -1955,7 +1974,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.39.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.39.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2172,7 +2191,7 @@ async function toggleCallMic() {
   callBar();
 }
 async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.39.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.39.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -3476,7 +3495,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.39.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.39.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3907,7 +3926,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.39.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.39.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -3975,7 +3994,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.39.1");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.39.2");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -3992,7 +4011,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.39.1");
+  VLmod = VLmod || await import("./voicelab.js?v=5.39.2");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4004,7 +4023,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.39.1");
+  RXmod = RXmod || await import("./relax.js?v=5.39.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
