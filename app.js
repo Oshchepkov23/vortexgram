@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.41.0";
-import * as P from "./privacy.js?v=5.41.0";
-import { THEMES, applyTheme } from "./themes.js?v=5.41.0";
+import * as V from "./voice.js?v=5.41.1";
+import * as P from "./privacy.js?v=5.41.1";
+import { THEMES, applyTheme } from "./themes.js?v=5.41.1";
 
-const TG_URL = "./vendor/telegram.js?v=5.41.0";
+const TG_URL = "./vendor/telegram.js?v=5.41.1";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.41.0";
+const APP_VERSION = "5.41.1";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -866,7 +866,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.41.0").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.41.1").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1979,7 +1979,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.41.0");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.41.1");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -2008,7 +2008,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.41.0");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.41.1");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -2017,7 +2017,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.41.0"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.41.1"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2233,19 +2233,20 @@ async function toggleCallMic() {
   }
   callBar();
 }
-async function pickVideoFx() {
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.41.0");
+async function pickVideoFx(tgt) {
+  const target = () => (tgt && typeof tgt.set === "function" ? tgt : FX?.vfx); // кружок передаёт свой обработчик; в звонке — FX.vfx
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.41.1");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
     <select id="vbg">${opt(VFXmod.BACKGROUNDS, S.videoBg)}</select>
     <div style="margin-top:.7em"><b>Эффект</b></div><select id="vfx">${opt(VFXmod.EFFECTS, S.videoFx)}</select>
     <div style="margin-top:.7em"><b>Маска на лицо</b> <span class="hint">(ИИ следит за лицом)</span></div><select id="vmask">${opt(VFXmod.MASKS, S.videoMask)}</select>
-    <div class="hint" style="margin-top:.6em">Меняется сразу, прямо во время звонка.</div>`;
-  const live = () => { S.videoBg = d.querySelector("#vbg").value; S.videoFx = d.querySelector("#vfx").value; S.videoMask = d.querySelector("#vmask").value; FX?.vfx?.set(S.videoBg, S.videoFx, S.videoMask); };
+    <div class="hint" style="margin-top:.6em">Работает везде, где включается камера: обычные звонки, видео в голосовых чатах и кружки. Во время звонка меняется сразу.</div>`;
+  const live = () => { S.videoBg = d.querySelector("#vbg").value; S.videoFx = d.querySelector("#vfx").value; S.videoMask = d.querySelector("#vmask").value; target()?.set(S.videoBg, S.videoFx, S.videoMask); };
   d.querySelector("#vbg").onchange = live; d.querySelector("#vfx").onchange = live; d.querySelector("#vmask").onchange = live;
   const old = [S.videoBg, S.videoFx, S.videoMask];
-  if (!(await modal("✨ Видео-эффекты", d, [["Отмена", null], ["Готово", true]]))) { [S.videoBg, S.videoFx, S.videoMask] = old; FX?.vfx?.set(...old); }
+  if (!(await modal("✨ Видео-эффекты", d, [["Отмена", null], ["Готово", true]]))) { [S.videoBg, S.videoFx, S.videoMask] = old; target()?.set(...old); }
   if (S.videoBg === "none" && old[0] !== "none") toast("⚠️ Защита фона выключена — собеседник видит комнату", 4000);
   save();
 }
@@ -3538,7 +3539,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.41.0"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.41.1"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -3857,6 +3858,7 @@ function bindUI() {
     ["🗑 Удалённые сообщения", deletedDialog],
     ["🙈 Скрытые чаты", () => { $("#search").value = "#скрытые"; renderChats(); }],
     ["🎨 Темы оформления (100)", themeDialog],
+    ["✨ Видео-эффекты (фон, фигура, маски)", pickVideoFx],
     ["📼 Записи звонков", recordingsDialog],
     ["⚙ Настройки и размер текста", settingsDialog],
     ["🔔 Уведомления и звук", privacyDialog],
@@ -3969,7 +3971,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.41.0" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.41.1" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -4037,7 +4039,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.41.0");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.41.1");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4054,7 +4056,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.41.0");
+  VLmod = VLmod || await import("./voicelab.js?v=5.41.1");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4066,7 +4068,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.41.0");
+  RXmod = RXmod || await import("./relax.js?v=5.41.1");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
@@ -4786,7 +4788,7 @@ async function roundRecorder() {
   o.innerHTML = `<div class="rr-wrap"><canvas class="rr-view" width="${SZ}" height="${SZ}"></canvas>
       <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="none" stroke="#ffffff22" stroke-width="2.5"/><circle class="rr-prog" cx="50" cy="50" r="48" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke-linecap="round"/></svg></div>
     <div class="rr-time"><i></i><span>0:00</span> / 1:00</div>
-    <div class="rr-btns"><button class="rr-cancel">✕ Отмена</button><button class="rr-flip">🔄 Камера</button><button class="rr-bg">🌫 Фон: ${S.roundBg ? "скрыт" : "как есть"}</button><button class="rr-send">➤ Отправить</button></div>`;
+    <div class="rr-btns"><button class="rr-cancel">✕ Отмена</button><button class="rr-flip">🔄 Камера</button><button class="rr-fx">✨ Эффекты</button><button class="rr-bg">🌫 Фон: ${S.roundBg ? "скрыт" : "как есть"}</button><button class="rr-send">➤ Отправить</button></div>`;
   document.body.append(o);
   const view = o.querySelector(".rr-view"), vctx = view.getContext("2d");
   let facing = "user", cam = null, mic = null, vfx = null, src = null, rec = null, chunks = [], t0 = 0, raf = 0, stopped = false;
@@ -4795,8 +4797,10 @@ async function roundRecorder() {
     cam?.getTracks().forEach((t) => t.stop()); try { vfx?.stop(); } catch {} vfx = null;
     cam = await (realGUM || navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices))({ video: { facingMode: facing, width: { ideal: 720 }, height: { ideal: 720 } }, audio: false });
     src = cam;
-    if (S.roundBg) { // фон скрыт нейросетью
-      try { const M = VFXmod || (VFXmod = await import("./video-fx.js?v=" + APP_VERSION)); vfx = new M.VideoFX({ bg: S.videoBg && S.videoBg !== "none" ? S.videoBg : "blur" }); src = await vfx.start(cam); } catch (e) { toast("Скрыть фон не получилось — пишу как есть"); }
+    const fxOn = (S.videoFx && S.videoFx !== "none") || (S.videoMask && S.videoMask !== "none");
+    if (S.roundBg || fxOn) { // фон, фигура, маски — те же эффекты, что в звонках
+      try { const M = VFXmod || (VFXmod = await import("./video-fx.js?v=" + APP_VERSION)); vfx = new M.VideoFX({ bg: S.roundBg ? (S.videoBg && S.videoBg !== "none" ? S.videoBg : "blur") : "none", effect: S.videoFx || "none", mask: S.videoMask || "none" }); src = await vfx.start(cam); }
+      catch (e) { if (/shape|ghost/.test(S.videoFx || "")) { cam.getTracks().forEach((t) => t.stop()); throw new Error("не удалось включить скрытие фигуры — кружок не записываю"); } toast("Эффекты не включились — пишу как есть"); }
     }
     vid.srcObject = src; await vid.play().catch(() => {});
     view.style.transform = facing === "user" ? "scaleX(-1)" : "none";
@@ -4830,6 +4834,12 @@ async function roundRecorder() {
   o.querySelector(".rr-cancel").onclick = () => { if (rec) finish(false); else close(); };
   o.querySelector(".rr-send").onclick = () => finish(true);
   o.querySelector(".rr-flip").onclick = async () => { facing = facing === "user" ? "environment" : "user"; await openCam().catch(() => {}); };
+  o.querySelector(".rr-fx").onclick = async () => {
+    const syncBg = () => { S.roundBg = !!S.videoBg && S.videoBg !== "none"; save(); const bb = o.querySelector(".rr-bg"); if (bb) bb.textContent = "🌫 Фон: " + (S.roundBg ? "скрыт" : "как есть"); };
+    if (vfx) { await pickVideoFx(vfx); return syncBg(); } // эффекты уже работают — меняются сразу, даже во время записи
+    if (rec) { await pickVideoFx({ set() {} }); return toast("✨ Включится со следующего кружка (эта запись уже идёт без эффектов)", 4500); }
+    await pickVideoFx(); syncBg(); await openCam().catch((er) => toast(String(er.message || er), 4000));
+  };
   o.querySelector(".rr-bg").onclick = async (e) => { S.roundBg = !S.roundBg; save(); e.target.textContent = "🌫 Фон: " + (S.roundBg ? "скрыт" : "как есть"); await openCam().catch(() => {}); };
   try {
     await openCam();

@@ -212,6 +212,7 @@ html.kbd #inputbar { padding-bottom: .4em; } /* клавиатура откры�
 #callbar .cb-p.talk { border-color: #4cd964; }
 #callbar .cb-btns { display: flex; gap: .4em; flex-wrap: wrap; } #callbar .cb-btns button { flex: 1; min-width: 7em; }
 .modal { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; z-index: 40; padding: 1em; }
+body:has(#roundrec) .modal { z-index: 90; } /* окна (эффекты) поверх записи кружка */
 .box { background: var(--side); border-radius: 18px; padding: 1em 1.1em; width: min(680px, 100%); max-height: 92vh; overflow-y: auto; border: 1px solid var(--border); }
 .box h2 { margin: .1em 0 .6em; font-size: 1.2em; color: var(--acc); } .box .btns { display: flex; gap: .5em; justify-content: flex-end; margin-top: 1em; flex-wrap: wrap; }
 .box label.ck { display: flex; gap: .6em; align-items: flex-start; padding: .45em 0; } .box label.ck input { width: 1.3em; height: 1.3em; flex: none; margin-top: .1em; }
@@ -504,6 +505,6 @@ body.recording #mic { color: var(--accent, #4ea4f6); font-size: 1.35em; }
 </div>
 <input type="file" id="filepick" class="hidden" multiple>
 <div id="toast" class="hidden"></div>
-<script type="module" src="app.js?v=5.41.0"></script>
+<script type="module" src="app.js?v=5.41.1"></script>
 </body>
 </html>
