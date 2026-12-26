@@ -22,7 +22,10 @@ export const EFFECTS = {
   retro: "👾 Пиксель-арт",
   thermal: "🔥 Тепловизор",
   vapor: "🌸 Вейпорвейв",
+  shape: "🫥 Фигура скрыта (телосложение не узнать)",
+  ghost: "👻 Силуэт-призрак (контур сглажен)",
 };
+const BODY = new Set(["shape", "ghost"]); // эффекты, которые прячут всю фигуру
 
 export const MASKS = {
   none: "Без маски",
@@ -346,6 +349,60 @@ export class VideoFX {
     }
   }
 
+  // ---------- фигура: чтобы по телосложению узнать было нельзя ----------
+  // маска человека «раздувается» (руки/ноги/плечи сливаются) и сглаживается; для «капсулы» берётся только общий прямоугольник
+  bodyMask() {
+    const w = this.small.width, h = this.small.height, src = this.maskData.data, n = w * h;
+    const a = this.ba || (this.ba = new Float32Array(n)), b = this.bb || (this.bb = new Float32Array(n));
+    for (let i = 0; i < n; i++) a[i] = src[i * 4 + 3] / 255;
+    const r = Math.max(4, Math.round(w * 0.06));
+    // расширение (максимум по окну) — сначала по строкам, потом по столбцам
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let k = Math.max(0, x - r), e = Math.min(w - 1, x + r); k <= e; k++) { const v = a[y * w + k]; if (v > m) m = v; } b[y * w + x] = m; }
+    for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { let m = 0; for (let k = Math.max(0, y - r), e = Math.min(h - 1, y + r); k <= e; k++) { const v = b[k * w + x]; if (v > m) m = v; } a[y * w + x] = m; }
+    // размытие края (два прохода коробкой) — получается «облако», а не контур тела
+    const rb = Math.max(2, Math.round(r / 2));
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < h; y++) { let acc = 0; for (let k = -rb; k <= rb; k++) acc += a[y * w + Math.min(w - 1, Math.max(0, k))]; for (let x = 0; x < w; x++) { b[y * w + x] = acc / (2 * rb + 1); acc += a[y * w + Math.min(w - 1, x + rb + 1)] - a[y * w + Math.max(0, x - rb)]; } }
+      for (let x = 0; x < w; x++) { let acc = 0; for (let k = -rb; k <= rb; k++) acc += b[Math.min(h - 1, Math.max(0, k)) * w + x]; for (let y = 0; y < h; y++) { a[y * w + x] = acc / (2 * rb + 1); acc += b[Math.min(h - 1, y + rb + 1) * w + x] - b[Math.max(0, y - rb) * w + x]; } }
+    }
+    // рамка вокруг человека (для капсулы), сглаженная по времени — не дёргается и не выдаёт пропорции резкими скачками
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[y * w + x] > 0.35) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 >= 0) {
+      const nb = { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h }, ob = this.bodyBox, k = 0.25;
+      this.bodyBox = ob ? { x: ob.x + (nb.x - ob.x) * k, y: ob.y + (nb.y - ob.y) * k, w: ob.w + (nb.w - ob.w) * k, h: ob.h + (nb.h - ob.h) * k } : nb;
+    }
+    if (!this.blobC) { this.blobC = Object.assign(document.createElement("canvas"), { width: w, height: h }); this.bl = this.blobC.getContext("2d"); this.blobData = this.bl.createImageData(w, h); }
+    const d = this.blobData.data;
+    for (let i = 0; i < n; i++) { const v = Math.min(1, a[i] * 2.2); /* край облака заходит за край тела — тело не просвечивает */ d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = v * 255; }
+    this.bl.putImageData(this.blobData, 0, 0);
+  }
+  drawBody(t) {
+    const { o, W, H } = this;
+    if (this.effect === "shape") {
+      const b = this.bodyBox; if (!b) return;
+      // капсула шире и выше человека, ширина не меньше 45% кадра — полноту/плечи/рост не прочитать
+      const cw = Math.max(W * 0.45, b.w * W * 1.25), chh = Math.max(H * 0.6, b.h * H * 1.15);
+      const cx = (b.x + b.w / 2) * W, top = Math.max(-H * 0.05, b.y * H - H * 0.06), x = cx - cw / 2, y = top;
+      this.ti.drawImage(this.video, 0, 0, this.tiny.width, this.tiny.height); // очень мелкая копия кадра = сильное размытие
+      o.save(); o.beginPath(); o.roundRect ? o.roundRect(x, y, cw, chh + H * 0.2, Math.min(cw, chh) * 0.45) : o.rect(x, y, cw, chh + H * 0.2); o.clip();
+      o.imageSmoothingEnabled = true; o.imageSmoothingQuality = "high"; o.drawImage(this.tiny, 0, 0, W, H);
+      const g = o.createLinearGradient(0, y, 0, y + chh); g.addColorStop(0, "rgba(225,235,250,0.82)"); g.addColorStop(1, "rgba(190,205,230,0.88)");
+      o.fillStyle = g; o.fillRect(x, y, cw, chh + H * 0.2);
+      o.fillStyle = "rgba(70,90,120,0.55)"; o.font = `${Math.round(Math.min(cw, chh) * 0.22)}px sans-serif`; o.textAlign = "center"; o.textBaseline = "middle";
+      o.fillText("🫥", cx, y + chh * 0.42 + Math.sin(t * 1.5) * H * 0.008);
+      o.restore(); this.grain(0.05); return;
+    }
+    // призрак: раздутый мягкий силуэт, залитый переливом цвета — ни лица, ни одежды, ни контура тела
+    const p = this.p; p.globalCompositeOperation = "source-over"; p.clearRect(0, 0, W, H);
+    const g = p.createLinearGradient(0, 0, W, H), hu = (t * 25) % 360;
+    g.addColorStop(0, `hsla(${hu},80%,70%,0.95)`); g.addColorStop(1, `hsla(${(hu + 80) % 360},80%,60%,0.95)`);
+    p.fillStyle = g; p.fillRect(0, 0, W, H);
+    p.globalCompositeOperation = "destination-in"; p.imageSmoothingEnabled = true; p.drawImage(this.blobC, 0, 0, W, H);
+    p.globalCompositeOperation = "source-over";
+    o.save(); o.shadowColor = `hsl(${hu} 100% 70%)`; o.shadowBlur = 30; o.drawImage(this.person, 0, 0); o.restore();
+  }
+
   frame() {
     if (!this.video || this.video.readyState < 2) return;
     const t = (performance.now() - this.t0) / 1000, { o, W, H } = this;
@@ -353,6 +410,15 @@ export class VideoFX {
     o.globalCompositeOperation = "source-over"; o.globalAlpha = 1; o.filter = "none";
     this.trackFace();
     if (this.bg === "none" && this.effect === "none") { o.drawImage(this.video, 0, 0, W, H); this.drawMask(t); return; }
+    if (BODY.has(this.effect)) {
+      // фигура должна быть скрыта всегда: человека не видно (ИИ ещё грузится) — уходит только сильно размытый кадр
+      if (!hasPerson) {
+        this.ti.drawImage(this.video, 0, 0, this.tiny.width, this.tiny.height); o.imageSmoothingEnabled = true; o.drawImage(this.tiny, 0, 0, W, H);
+        o.fillStyle = "rgba(0,0,0,0.35)"; o.fillRect(0, 0, W, H); o.fillStyle = "#fff"; o.font = `${Math.round(H / 18)}px sans-serif`; o.textAlign = "center";
+        o.fillText(this.failed ? "🫥 Фигура скрыта" : this.ready ? "🫥 Подвинься в кадр" : "🫥 Включаю защиту фигуры…", W / 2, H / 2); return;
+      }
+      this.drawBackground(t); this.bf = (this.bf || 0) + 1; if (!this.blobC || this.bf % 2) this.bodyMask(); this.drawBody(t); return; // маску фигуры пересчитываю через кадр — iPad не тормозит
+    }
     if (!hasPerson) {
       // ИИ ещё не готов или человека не видно — ничего лишнего не показываю
       this.drawBackground(t);
