@@ -588,7 +588,7 @@ export function applyDecor(h, pal, now) {
   if (ec && D.empty) { ec.dataset.hold = ec.dataset.hold || ec.innerHTML;
     ec.innerHTML = `<div>${winter ? `<canvas class="htree" style="width:min(70vw,300px);height:min(46vh,400px);display:block;margin:0 auto"></canvas>` : `<div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div>`}<div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div>${winter && API?.wish ? `<button class="main hwish" style="margin-top:.7em;pointer-events:auto">✉️ Написать новогоднее пожелание</button>` : ""}<div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`;
     ec.querySelector(".hwish")?.addEventListener("click", () => API.wish());
-    const cv = ec.querySelector(".htree"); if (cv) mountTree(cv, h); }
+    const cv = ec.querySelector(".htree"); if (cv) { mountTree(cv, h, true); cv.insertAdjacentHTML("afterend", `<div class="htreehint" style="font-size:.8em;opacity:.7;margin:.1em 0 .4em">👆 Покрути ёлку пальцем · нажми на шарик, звезду, гирлянду или подарок</div>`); } }
   // экран пароля: ёлка/праздник и поздравление
   const lk = document.querySelector("#lock");
   if (lk) { const g = document.createElement("div"); g.className = "hdeco hlock"; g.style.cssText = "position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + .5em);text-align:center;font-weight:800;font-size:1em;color:" + pal[0] + ";text-shadow:0 2px 10px #000a;z-index:2;pointer-events:none"; g.textContent = (D.empty?.[1](now) || h.name); lk.appendChild(g); els.push(g);
@@ -602,7 +602,19 @@ export function applyDecor(h, pal, now) {
 }
 let DEC = null, API = null, TREES = [];
 const Q = new URL(import.meta.url).search;
-async function mountTree(cv, h) { try { const M = await import("./tree.js" + Q); if (!cv.isConnected) return; TREES.push(new M.Tree3D(cv, { seed: h.year, letters: (API?.S?.wishes || []).filter((w) => w.when && new Date(w.when).getFullYear() === h.year + 1).length })); } catch (e) { console.warn("tree", e); } }
+/* звуки живой ёлки */
+function treeSound(kind, v) {
+  const S = API?.S || {}; if (S.holSound === false || S.holMuted || !ac()) return; const t = AC.currentTime;
+  try {
+    if (kind === "ball") { const f = 1500 - (v || 0.5) * 800; [1, 2.76, 5.4].forEach((k, i) => tone(f * k, t, 1.6 - i * 0.4, i ? "sine" : "triangle", 0.09 / (i + 1))); }
+    else if (kind === "star") [1, 1.25, 1.5, 2, 2.5, 3].forEach((k, i) => { tone(880 * k, t + i * 0.07, 1.4, "triangle", 0.06); tone(880 * k * 2.76, t + i * 0.07, 0.6, "sine", 0.015); });
+    else if (kind === "gift") { const o = tone(240, t, 0.35, "sine", 0.18); o.frequency.exponentialRampToValueAtTime(720, t + 0.25); [1318, 1568, 2093].forEach((f, i) => tone(f, t + 0.18 + i * 0.08, 0.7, "triangle", 0.05)); }
+    else if (kind === "snow") { noise(t, 0.9, 0.05, 5200, 0.6); [2637, 3136, 3520].forEach((f, i) => tone(f, t + 0.1 + i * 0.12, 0.5, "sine", 0.015)); }
+    else if (kind === "rustle") noise(t, 0.25, 0.025, 3800, 0.5);
+    else if (kind === "lights") { noise(t, 0.04, 0.08, 2400, 2); tone(660 + (v || 0) * 110, t + 0.02, 0.3, "triangle", 0.06); }
+  } catch { /* */ }
+}
+async function mountTree(cv, h, interactive) { try { const M = await import("./tree.js" + Q); if (!cv.isConnected) return; TREES.push(new M.Tree3D(cv, { seed: h.year, interactive, sound: treeSound, onMode: (m) => API?.toast?.("Гирлянда: " + m), letters: (API?.S?.wishes || []).filter((w) => w.when && new Date(w.when).getFullYear() === h.year + 1).length })); } catch (e) { console.warn("tree", e); } }
 export function removeDecor() {
   TREES.forEach((t) => t.stop()); TREES = [];
   document.querySelector("#vg-hdecor")?.remove();
