@@ -161,8 +161,9 @@ const CSS = `
 #wishov canvas.hand{position:absolute;left:0;top:0;z-index:2;pointer-events:none;touch-action:none}
 #wishov .paper.handon{cursor:crosshair}
 #wishov .paper.handon textarea.hid{pointer-events:none}
-#wishov .pen.grab{pointer-events:auto;cursor:grab;transition:none}
-#wishov .well.grab{pointer-events:auto;cursor:pointer}
+#wishov .pen.grab{pointer-events:auto;cursor:grab;transition:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#wishov .well.grab{pointer-events:auto;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#wishov .paper.handon{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #wishov .tbub{position:fixed;z-index:8;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6.6em);background:#1d140df2;border:1px solid #f3d27a66;border-radius:1.2em;padding:.6em .8em;display:flex;flex-wrap:wrap;gap:.4em;align-items:center;justify-content:center;max-width:94vw;box-shadow:0 10px 30px #000a;animation:up .25s ease-out}
 #wishov .tbub button{font:inherit;font-size:.85em;border:0;border-radius:2em;padding:.45em .9em;background:#ffffff18;color:#fff;cursor:pointer}
 #wishov .tbub button.y{background:#f3d27a;color:#3a2408;font-weight:700}
@@ -378,40 +379,46 @@ export async function wishComposer(api) {
   }
   function setHand(on) {
     hand = on; paper.classList.toggle("handon", on); pen.classList.toggle("grab", on); well.classList.toggle("grab", on); btn.hand.classList.toggle("on", on); btn.undo.style.display = on ? "" : "none";
-    if (on) { if (!cv.isConnected) paper.append(cv); cv.style.pointerEvents = "auto"; ta.blur(); redraw(); inHand = false; inkH = P().dip ? inkH : 1;
-      api.toast?.(P().dip ? "✋ Возьми перо и перетащи на лист. Чернила кончатся — отнеси в чернильницу и коснись её дважды" : "✋ Возьми перо и перетащи на лист — и пиши пальцем или стилусом"); }
+    if (on) { if (!cv.isConnected) paper.append(cv); cv.style.pointerEvents = "auto"; ta.blur(); redraw(); inHand = false; syncGrab(); inkH = P().dip ? inkH : 1;
+      api.toast?.(P().dip ? "✋ Пиши пальцем или Apple Pencil прямо на листе. Чернила кончатся — коснись чернильницы" : "✋ Пиши пальцем или Apple Pencil прямо на листе"); }
     else { cv.style.pointerEvents = "none"; }
   }
   const rectHas = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   let dragPen = false, atWell = false, wellTaps = 0;
+  function syncGrab() { pen.classList.toggle("grab", hand && !inHand); } /* перо в руке — касания идут на лист, а не на перо */
   pen.addEventListener("pointerdown", (e) => { if (!hand) return; e.preventDefault(); dragPen = true; pen.setPointerCapture?.(e.pointerId); });
   pen.addEventListener("pointermove", (e) => { if (dragPen) place(e.clientX, e.clientY); });
   pen.addEventListener("pointerup", (e) => { if (!dragPen) return; dragPen = false;
-    if (P().dip && rectHas(well.getBoundingClientRect(), e)) { atWell = true; inHand = false; const r = well.getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height * 0.45); api.toast?.("Коснись чернильницы дважды — обмакнуть перо"); }
-    else if (rectHas(paper.getBoundingClientRect(), e)) { inHand = true; atWell = false; api.toast?.(inkH > 0.05 ? "Пиши ✍️" : "Перо сухое — сначала обмакни его в чернильницу"); }
+    if (P().dip && rectHas(well.getBoundingClientRect(), e)) { atWell = true; inHand = false; syncGrab(); const r = well.getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height * 0.45); api.toast?.("Коснись чернильницы — перо обмакнётся"); }
+    else if (rectHas(paper.getBoundingClientRect(), e)) { inHand = true; syncGrab(); atWell = false; api.toast?.(inkH > 0.05 ? "Пиши ✍️" : "Перо сухое — сначала обмакни его в чернильницу"); }
   });
-  well.addEventListener("pointerdown", async () => { if (!hand) return; wellTaps++; setTimeout(() => (wellTaps = 0), 400); if (wellTaps < 2) return; wellTaps = 0;
-    if (!atWell) return api.toast?.("Сначала перетащи перо в чернильницу"); pen.classList.add("dipping"); await sleep(520); pen.classList.remove("dipping"); inkH = 1; api.toast?.("🖋 Перо в чернилах — перетащи его на лист"); });
+  let lastTip = null, dipping = false;
+  well.addEventListener("pointerdown", async (e) => { if (!hand || dipping || !P().dip) return; e.preventDefault(); dipping = true;
+    const r = well.getBoundingClientRect(); pen.style.transition = ""; pen.classList.add("fly"); place(r.left + r.width / 2, r.top + r.height * 0.45); await sleep(400);
+    pen.classList.add("dipping"); await sleep(520); pen.classList.remove("dipping"); inkH = 1; dry = false; atWell = false;
+    if (lastTip) { place(...lastTip); await sleep(400); inHand = true; syncGrab(); api.toast?.("🖋 Перо в чернилах — пиши дальше"); } else api.toast?.("🖋 Перо в чернилах — коснись листа и пиши");
+    pen.classList.remove("fly"); dipping = false; });
   const ptOf = (e) => { const r = cv.getBoundingClientRect(), pr = e.pressure && e.pointerType === "pen" ? 0.55 + e.pressure : 1; return { x: e.clientX - r.left, y: e.clientY - r.top, pr }; };
   let dry = false;
   cv.addEventListener("pointerdown", (e) => {
     if (!hand) return; e.preventDefault();
-    if (!inHand) return api.toast?.("Сначала возьми перо: потяни его на лист");
-    if (inkH <= 0.02) { if (!dry) api.toast?.("Чернила кончились — отнеси перо в чернильницу и коснись её дважды"); dry = true; return; }
+    if (dipping) return;
+    if (!inHand) { inHand = true; syncGrab(); atWell = false; api.toast?.("✍️ Перо в руке — пиши"); }
+    if (inkH <= 0.02) { if (!dry) api.toast?.("Чернила кончились — коснись чернильницы, перо обмакнётся"); dry = true; return; }
     dry = false; cv.setPointerCapture?.(e.pointerId); clearTimeout(idleT);
     const p = ptOf(e), [base] = HW[st.pen] || HW.quill, last = strokes[strokes.length - 1];
     const w = base * (0.6 + 0.4 * inkH) * p.pr;
     if (last && Date.now() - lastEnd < 280 && Math.hypot(last.pts.at(-1).x - p.x, last.pts.at(-1).y - p.y) < 10) { cur = last; cur.pts.push({ x: p.x, y: p.y, w }); } // сшиваю разрыв
     else { cur = { pts: [{ x: p.x, y: p.y, w }], a: 0.45 + 0.55 * inkH, t: Date.now() }; strokes.push(cur); }
-    pen.style.transition = "none"; place(e.clientX, e.clientY); pen.classList.add("go"); redraw();
+    pen.style.transition = "none"; place(e.clientX, e.clientY); lastTip = [e.clientX, e.clientY]; pen.classList.add("go"); redraw();
   });
   cv.addEventListener("pointermove", (e) => {
     if (!cur) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; const [base, len] = HW[st.pen] || HW.quill;
     for (const ev of evs) { const p = ptOf(ev), q = cur.pts.at(-1), d = Math.hypot(p.x - q.x, p.y - q.y); if (d < 0.8) continue;
       inkH -= d / len; if (inkH <= 0) { inkH = 0; break; }
       const sp = Math.min(1.35, Math.max(0.55, 1.35 - d * 0.06)); cur.pts.push({ x: p.x, y: p.y, w: base * sp * (0.6 + 0.4 * inkH) * p.pr }); }
-    place(e.clientX, e.clientY); redraw();
-    if (inkH <= 0) { end(); api.toast?.("Чернила кончились — отнеси перо в чернильницу и коснись её дважды"); }
+    place(e.clientX, e.clientY); lastTip = [e.clientX, e.clientY]; redraw();
+    if (inkH <= 0) { end(); api.toast?.("Чернила кончились — коснись чернильницы, перо обмакнётся"); }
   });
   const end = () => { if (!cur) return; cur.pts = Qm.smooth(cur.pts); cur.t = Date.now(); cur = null; lastEnd = Date.now(); pen.classList.remove("go"); pen.style.transition = "";
     redraw(); clearTimeout(idleT); idleT = setTimeout(() => { if (Qm.straighten(strokes)) redraw(); makeRoom(); }, 800); };
