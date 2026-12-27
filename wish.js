@@ -158,6 +158,22 @@ const CSS = `
 #wishov .sheet .sw{width:2.4em;height:2.4em;border-radius:50%;flex:none;border:2px solid #ffffff33}
 #wishov .sheet .fs{font-size:1.25em;flex:none;width:4.2em;text-align:center;color:#f3d27a}
 #wishov .sheet input{width:100%;box-sizing:border-box;font:inherit;padding:.6em .8em;border-radius:.8em;border:1px solid #f3d27a55;background:#00000055;color:#fff;margin:.2em 0 .7em}
+#wishov canvas.hand{position:absolute;left:0;top:0;z-index:2;pointer-events:none;touch-action:none}
+#wishov .paper.handon{cursor:crosshair}
+#wishov .paper.handon textarea.hid{pointer-events:none}
+#wishov .pen.grab{pointer-events:auto;cursor:grab;transition:none}
+#wishov .well.grab{pointer-events:auto;cursor:pointer}
+#wishov .tbub{position:fixed;z-index:8;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 6.6em);background:#1d140df2;border:1px solid #f3d27a66;border-radius:1.2em;padding:.6em .8em;display:flex;flex-wrap:wrap;gap:.4em;align-items:center;justify-content:center;max-width:94vw;box-shadow:0 10px 30px #000a;animation:up .25s ease-out}
+#wishov .tbub button{font:inherit;font-size:.85em;border:0;border-radius:2em;padding:.45em .9em;background:#ffffff18;color:#fff;cursor:pointer}
+#wishov .tbub button.y{background:#f3d27a;color:#3a2408;font-weight:700}
+#wishov .sealrow{position:relative;z-index:3;display:flex;align-items:center;gap:.8em;margin-top:.8em;min-height:7em}
+#wishov .sealrow canvas{width:6.6em;height:6.6em;flex:none}
+#wishov .sealrow .spot{width:6.6em;height:6.6em;flex:none;border-radius:50%;border:3px dashed #c9a24a;display:grid;place-items:center;font-size:1em;animation:glow 1.2s ease-in-out infinite alternate;cursor:pointer;touch-action:none;background:conic-gradient(#c9a24a99 var(--p,0%),transparent 0)}
+@keyframes glow{from{box-shadow:0 0 0 #f3d27a00}to{box-shadow:0 0 26px #f3d27aee}}
+#wishov .sealrow .lbl{text-align:left;font-size:.85em;line-height:1.35;font-family:system-ui,sans-serif;font-style:normal;color:#6b4a1a}
+#wishov .sealrow canvas.stamp{animation:thump .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes thump{0%{transform:scale(1.8);opacity:0}60%{transform:scale(.92);opacity:1}100%{transform:scale(1)}}
+#wishov .sheet input[type=search]{margin-bottom:.6em}
 #wishov .env{position:absolute;z-index:4;width:min(70vw,340px);aspect-ratio:1.6;left:50%;top:50%;transform:translate(-50%,-50%) scale(.2);opacity:0;transition:all .7s cubic-bezier(.3,1.3,.5,1);perspective:800px}
 #wishov .env .b{position:absolute;inset:0;background:linear-gradient(135deg,var(--e1,#f8db86),var(--e2,#e9bf55));border-radius:6px;box-shadow:0 20px 50px #000a}
 #wishov .env .fl{position:absolute;left:0;right:0;top:0;height:62%;background:linear-gradient(180deg,var(--e1,#f3cf6a),var(--e2,#e4b44a));filter:brightness(.95) drop-shadow(0 3px 3px #0004);clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top;transform:rotateX(180deg);transition:transform .6s ease-in}
@@ -191,6 +207,7 @@ function sheet(ov, title, items, cur) {
 
 export async function wishComposer(api) {
   await loadFont();
+  const Qm = await import("./quill.js" + Q);
   document.querySelector("#wishov")?.remove();
   if (!document.querySelector("#wishcss")) { const st = document.createElement("style"); st.id = "wishcss"; st.textContent = CSS; document.head.append(st); }
   const S = api.S, now = api.now ? api.now() : new Date(), mid = nextMidnight(now);
@@ -255,8 +272,8 @@ export async function wishComposer(api) {
     paper.querySelector(".tg")?.remove(); if (d.tughra) hd.insertAdjacentHTML("beforebegin", TUGHRA);
     const seal = paper.querySelector(".wseal"); seal.className = "wseal" + (pn.stamp ? " st" : ""); seal.style.background = pn.stamp ? "#b3261e" : `radial-gradient(circle at 35% 35%,#ffffff40,transparent 60%),${pn.wax}`; seal.textContent = pn.stamp ? "印" : d.seal;
     bd.querySelectorAll(".ini").forEach((s) => s.classList.remove("ini")); if (d.ini) bd.querySelector("span.c")?.classList.add("ini");
-    for (const [k, b] of Object.entries(btn)) b.classList.toggle("on", false), b.title = k;
-    btn.vanish.style.display = ink.vanish ? "" : "none";
+    for (const [k, b] of Object.entries(btn)) b.classList.toggle("on", k === "hand" && hand), b.title = k;
+    btn.vanish.style.display = ink.vanish ? "" : "none"; btn.undo.style.display = hand ? "" : "none"; redraw?.();
     Object.assign(L, { doc: NY ? L.doc : st.doc, pen: st.pen, ink: st.ink, font: st.font, paper: st.paper, city: st.city, obr: st.obr, fem: st.fem }); api.save?.();
   };
   let prevOpen = "";
@@ -291,14 +308,118 @@ export async function wishComposer(api) {
   });
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SR) addB("mic", "🎤 Надиктовать", () => {
-    try { const r = new SR(); r.lang = "ru-RU"; r.interimResults = false; btn.mic.textContent = "🎙 Говори…"; r.onresult = (e) => insert(e.results[0][0].transcript + " "); r.onend = () => { btn.mic.textContent = "🎤 Надиктовать"; }; r.onerror = () => { btn.mic.textContent = "🎤 Надиктовать"; api.toast?.("⚠️ Не расслышал — попробуй ещё"); }; r.start(); } catch { api.toast?.("⚠️ Диктовка недоступна"); }
+    try { const r = new SR(); r.lang = L.micLang || "ru-RU"; r.interimResults = false; btn.mic.textContent = "🎙 Говори…";
+      r.onresult = async (e) => { let t = e.results[0][0].transcript; if (api.hasAI?.() && L.autoEmo !== false) { btn.mic.textContent = "🎭 Слушаю настроение…"; const em = await emotion(t, true); if (em) t = em; } insert(t + " "); btn.mic.textContent = "🎤 Надиктовать"; offerTranslate(); };
+      r.onend = () => { if (btn.mic.textContent.startsWith("🎙")) btn.mic.textContent = "🎤 Надиктовать"; }; r.onerror = () => { btn.mic.textContent = "🎤 Надиктовать"; api.toast?.("⚠️ Не расслышал — попробуй ещё"); }; r.start(); } catch { api.toast?.("⚠️ Диктовка недоступна"); }
   });
+  const MICL = [["ru-RU", "Русский"], ["uk-UA", "Українська"], ["en-US", "English"], ["pl-PL", "Polski"], ["de-DE", "Deutsch"], ["fr-FR", "Français"], ["es-ES", "Español"], ["it-IT", "Italiano"], ["pt-BR", "Português"], ["tr-TR", "Türkçe"], ["ar-SA", "العربية"], ["he-IL", "עברית"], ["hi-IN", "हिन्दी"], ["zh-CN", "中文"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["ka-GE", "ქართული"], ["kk-KZ", "Қазақша"]];
+  if (SR) addB("micl", "🗣 " + (L.micLang || "ru-RU").slice(0, 2).toUpperCase(), async () => { const r = await sheet(ov, "На каком языке будешь говорить?", MICL.map(([id, name]) => ({ id, name })), L.micLang || "ru-RU"); if (r) { L.micLang = r; btn.micl.textContent = "🗣 " + r.slice(0, 2).toUpperCase(); api.save?.(); } });
+  addB("tr", "🌐 Перевод", () => translate());
+  addB("emo", "🎭 Эмоция", async () => { const v = ta.value.trim(); if (!v) return api.toast?.("Сначала напиши или надиктуй ✍️"); btn.emo.textContent = "🎭 Чувствую…"; const r = await emotion(v); btn.emo.textContent = "🎭 Эмоция"; if (r) { ta.value = r.slice(0, MAX); sync(); } });
+  addB("hand", "✋ Рукой", () => setHand(!hand));
+  addB("undo", "↩️ Штрих", () => { strokes.pop(); redraw(); });
+  addB("say", L.say ? "🔊 Вслух: вкл" : "🔈 Вслух", () => { L.say = !L.say; btn.say.textContent = L.say ? "🔊 Вслух: вкл" : "🔈 Вслух"; api.save?.(); if (!L.say) speechSynthesis?.cancel(); });
   addB("vanish", "🕯 Проявить", () => {});
   const warm = (on) => paper.classList.toggle("warm", on);
   btn.vanish.onpointerdown = () => warm(true); btn.vanish.onpointerup = btn.vanish.onpointerleave = () => warm(false);
 
   // 3) перо пишет: буквы появляются по одной, перо макается в чернильницу
-  let shown = "", ink = 1;
+  let shown = "", ink = 1, wordBuf = "", trLang = null, trStart = -1;
+  const sayWord = (w) => { try { if (speechSynthesis.pending && speechSynthesis.speaking) return; const u = new SpeechSynthesisUtterance(w); u.rate = 1.05;
+    u.lang = /[іїєґ]/i.test(w) ? "uk-UA" : /[\u0400-\u04FF]/.test(w) ? "ru-RU" : trLang || (/[a-z]/i.test(w) ? "en-US" : navigator.language); speechSynthesis.speak(u); } catch { /* */ } };
+
+  /* 🌐 перевод и 🎭 эмоция — через ИИ (ключ из настроек) */
+  const jsonOf = (t) => { try { return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); } catch { return null; } };
+  async function emotion(text, quiet) {
+    try {
+      const r = await api.ai?.(`Ты помогаешь человеку красиво оформить его письмо. Определи, с каким чувством он пишет (радость, нежность, грусть, тоска, гнев, обида, восторг, тревога, торжественность, шутка…). НЕ меняй слова, язык и смысл. Только расставь знаки препинания, многоточия, восклицательные и вопросительные знаки, тире, заглавные буквы и абзацы так, чтобы текст передавал это чувство, по правилам пунктуации этого языка. Если тон личный и неформальный — можно добавить 1–2 уместных эмодзи в конце фраз; в официальных документах эмодзи не добавляй. Ответь только JSON: {"mood":"чувство по-русски","emoji":"один эмодзи","text":"оформленный текст"}`, text);
+      const j = r && jsonOf(r); if (!j?.text) return null; if (!quiet || j.mood) api.toast?.(`🎭 Настроение: ${j.mood || "—"} ${j.emoji || ""}`); return String(j.text);
+    } catch (e) { api.toast?.("⚠️ ИИ: " + (e.message || e)); return null; }
+  }
+  let bub = null;
+  const bubble = (html, acts) => { bub?.remove(); bub = document.createElement("div"); bub.className = "tbub"; bub.innerHTML = html; for (const [label, fn, y] of acts) { const b = document.createElement("button"); b.textContent = label; if (y) b.className = "y"; b.onclick = () => { bub?.remove(); bub = null; fn?.(); }; bub.append(b); } ov.append(bub); };
+  const offerTranslate = () => { if (!ta.value.trim() || trStart >= 0) return; bubble("🌐 Перевести на другой язык?", [["Перевести", () => translate(), true], ["Нет", null]]); setTimeout(() => bub?.textContent.startsWith("🌐 Перевести") && (bub.remove(), bub = null), 9000); };
+  async function translate() {
+    if (!api.hasAI?.()) { api.ai?.("", ""); return; }
+    const src = (trStart >= 0 ? ta.value.slice(0, trStart) : ta.value).trim(); if (!src) return api.toast?.("Сначала напиши или надиктуй ✍️");
+    const lang = await new Promise((res) => { // список языков с поиском
+      const sh = document.createElement("div"); sh.className = "sheet"; sh.innerHTML = `<h3>🌐 На какой язык? <small>${Qm.LANGS.length} языков</small></h3><input type="search" placeholder="🔎 Найти язык…">`; const box = document.createElement("div"); sh.append(box);
+      const recent = L.trRecent || [];
+      const draw = () => { const q = sh.querySelector("input").value.trim().toLowerCase(); box.innerHTML = ""; const list = Qm.LANGS.filter((l) => !q || (l.ru + " " + l.nat + " " + l.code).toLowerCase().includes(q)).sort((a, b) => (recent.includes(b.code) ? 1 : 0) - (recent.includes(a.code) ? 1 : 0));
+        for (const l of list) { const b = document.createElement("button"); b.className = "o"; b.innerHTML = `<span>${esc(l.ru)}<small>${esc(l.nat)}</small></span>`; b.onclick = () => { sh.remove(); res(l); }; box.append(b); } };
+      sh.querySelector("input").oninput = draw; draw(); const x = document.createElement("button"); x.className = "o"; x.style.justifyContent = "center"; x.textContent = "Закрыть"; x.onclick = () => { sh.remove(); res(null); }; sh.append(x); ov.append(sh);
+    });
+    if (!lang) return;
+    L.trRecent = [lang.code, ...(L.trRecent || []).filter((c) => c !== lang.code)].slice(0, 5); api.save?.();
+    btn.tr.textContent = "🌐 Перевожу…";
+    try {
+      const formal = DOCS[st.doc]?.ini || DOCS[st.doc]?.legal ? "Это старинный официальный документ — переведи торжественным официальным слогом, как такие документы звучат в традиции этого языка, но понятно современному читателю." : "";
+      const r = await api.ai?.(`Ты лучший переводчик. Переведи текст на язык: ${lang.ru} (${lang.nat}, код ${lang.code}). Пиши так, как в 2026 году естественно пишут живые носители этого языка: современная лексика, естественный порядок слов и синтаксис, без кальки с оригинала. Соблюдай правила пунктуации и типографики именно этого языка (кавычки, пробелы перед знаками, ¿¡, 。、, направление письма и т. п.). Передай чувство автора (радость, нежность, грусть, гнев, шутку) средствами этого языка. Имена людей оставь узнаваемыми. ${formal} Ответь только переводом, без пояснений.`, src);
+      if (!r) return;
+      trLang = lang.code; const head = `\n\n— ${lang.nat} —\n`; ta.value = (src + head + r.trim()).slice(0, MAX); trStart = src.length; sync();
+      bubble(`🌐 ${esc(lang.ru)}: на листе оригинал и перевод`, [["Оставить только перевод", keepTr, true], ["Оставить оба", null], ["Убрать перевод", () => { ta.value = src; trStart = -1; trLang = null; sync(); }]]);
+    } catch (e) { api.toast?.("⚠️ Перевод: " + (e.message || e)); } finally { btn.tr.textContent = "🌐 Перевод"; }
+  }
+  function keepTr() { if (trStart < 0) return; const v = ta.value, i = v.indexOf("—\n", trStart); ta.value = i >= 0 ? v.slice(i + 2) : v.slice(trStart); trStart = -1; sync(); api.toast?.("Оставлен только перевод ✨"); }
+  ta.addEventListener("click", () => { if (trStart >= 0 && (ta.selectionStart ?? 0) > trStart + 3 && !hand) bubble("Оставить только перевод?", [["Да", keepTr, true], ["Нет", null]]); });
+
+  /* ✋ письмо рукой: взять перо, макнуть, писать пальцем или стилусом; система выравнивает строки и сглаживает */
+  let hand = false, inHand = false, inkH = 1, lastEnd = 0, cur = null, idleT = 0; const strokes = [];
+  const cv = document.createElement("canvas"); cv.className = "hand";
+  const HW = { quill: [2.6, 1400], swan: [2.5, 1500], qalam: [4.2, 1000], brush: [6.5, 700], gold: [2.3, Infinity], steel: [2.1, 1700] };
+  function redraw() {
+    if (!cv.isConnected) return; const dpr = devicePixelRatio || 1, W = paper.scrollWidth, H = Math.max(paper.scrollHeight, paper.clientHeight);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px"; }
+    const x = cv.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+    const ik = INKS[st.ink] || INKS.sepia, warmOn = paper.classList.contains("warm"), now2 = Date.now();
+    let col = ik.c1 || ik.c; if (ik.gold || ik.silver) { const g = x.createLinearGradient(0, 0, W, H); const a = ik.gold ? ["#6a470c", "#b8862a", "#f2d47e"] : ["#4a515a", "#9aa1ab", "#dfe3e8"]; g.addColorStop(0, a[0]); g.addColorStop(0.45, a[1]); g.addColorStop(0.5, a[2]); g.addColorStop(0.55, a[1]); g.addColorStop(1, a[0]); col = g; }
+    for (const s of strokes) { const a0 = s.a; if (ik.vanish && !warmOn && s !== cur) s.a = Math.max(0.05, a0 * Math.min(1, Math.max(0.05, 1 - (now2 - s.t - 1600) / 2600))); Qm.drawStroke(x, s, ik.vanish && warmOn ? "#6b3a10" : col); s.a = a0; }
+    if (ik.vanish && strokes.some((s) => now2 - s.t < 4400)) requestAnimationFrame(redraw);
+  }
+  function setHand(on) {
+    hand = on; paper.classList.toggle("handon", on); pen.classList.toggle("grab", on); well.classList.toggle("grab", on); btn.hand.classList.toggle("on", on); btn.undo.style.display = on ? "" : "none";
+    if (on) { if (!cv.isConnected) paper.append(cv); cv.style.pointerEvents = "auto"; ta.blur(); redraw(); inHand = false; inkH = P().dip ? inkH : 1;
+      api.toast?.(P().dip ? "✋ Возьми перо и перетащи на лист. Чернила кончатся — отнеси в чернильницу и коснись её дважды" : "✋ Возьми перо и перетащи на лист — и пиши пальцем или стилусом"); }
+    else { cv.style.pointerEvents = "none"; }
+  }
+  const rectHas = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  let dragPen = false, atWell = false, wellTaps = 0;
+  pen.addEventListener("pointerdown", (e) => { if (!hand) return; e.preventDefault(); dragPen = true; pen.setPointerCapture?.(e.pointerId); });
+  pen.addEventListener("pointermove", (e) => { if (dragPen) place(e.clientX, e.clientY); });
+  pen.addEventListener("pointerup", (e) => { if (!dragPen) return; dragPen = false;
+    if (P().dip && rectHas(well.getBoundingClientRect(), e)) { atWell = true; inHand = false; const r = well.getBoundingClientRect(); place(r.left + r.width / 2, r.top + r.height * 0.45); api.toast?.("Коснись чернильницы дважды — обмакнуть перо"); }
+    else if (rectHas(paper.getBoundingClientRect(), e)) { inHand = true; atWell = false; api.toast?.(inkH > 0.05 ? "Пиши ✍️" : "Перо сухое — сначала обмакни его в чернильницу"); }
+  });
+  well.addEventListener("pointerdown", async () => { if (!hand) return; wellTaps++; setTimeout(() => (wellTaps = 0), 400); if (wellTaps < 2) return; wellTaps = 0;
+    if (!atWell) return api.toast?.("Сначала перетащи перо в чернильницу"); pen.classList.add("dipping"); await sleep(520); pen.classList.remove("dipping"); inkH = 1; api.toast?.("🖋 Перо в чернилах — перетащи его на лист"); });
+  const ptOf = (e) => { const r = cv.getBoundingClientRect(), pr = e.pressure && e.pointerType === "pen" ? 0.55 + e.pressure : 1; return { x: e.clientX - r.left, y: e.clientY - r.top, pr }; };
+  let dry = false;
+  cv.addEventListener("pointerdown", (e) => {
+    if (!hand) return; e.preventDefault();
+    if (!inHand) return api.toast?.("Сначала возьми перо: потяни его на лист");
+    if (inkH <= 0.02) { if (!dry) api.toast?.("Чернила кончились — отнеси перо в чернильницу и коснись её дважды"); dry = true; return; }
+    dry = false; cv.setPointerCapture?.(e.pointerId); clearTimeout(idleT);
+    const p = ptOf(e), [base] = HW[st.pen] || HW.quill, last = strokes[strokes.length - 1];
+    const w = base * (0.6 + 0.4 * inkH) * p.pr;
+    if (last && Date.now() - lastEnd < 280 && Math.hypot(last.pts.at(-1).x - p.x, last.pts.at(-1).y - p.y) < 10) { cur = last; cur.pts.push({ x: p.x, y: p.y, w }); } // сшиваю разрыв
+    else { cur = { pts: [{ x: p.x, y: p.y, w }], a: 0.45 + 0.55 * inkH, t: Date.now() }; strokes.push(cur); }
+    pen.style.transition = "none"; place(e.clientX, e.clientY); pen.classList.add("go"); redraw();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!cur) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; const [base, len] = HW[st.pen] || HW.quill;
+    for (const ev of evs) { const p = ptOf(ev), q = cur.pts.at(-1), d = Math.hypot(p.x - q.x, p.y - q.y); if (d < 0.8) continue;
+      inkH -= d / len; if (inkH <= 0) { inkH = 0; break; }
+      const sp = Math.min(1.35, Math.max(0.55, 1.35 - d * 0.06)); cur.pts.push({ x: p.x, y: p.y, w: base * sp * (0.6 + 0.4 * inkH) * p.pr }); }
+    place(e.clientX, e.clientY); redraw();
+    if (inkH <= 0) { end(); api.toast?.("Чернила кончились — отнеси перо в чернильницу и коснись её дважды"); }
+  });
+  const end = () => { if (!cur) return; cur.pts = Qm.smooth(cur.pts); cur.t = Date.now(); cur = null; lastEnd = Date.now(); pen.classList.remove("go"); pen.style.transition = "";
+    redraw(); clearTimeout(idleT); idleT = setTimeout(() => { if (Qm.straighten(strokes)) redraw(); makeRoom(); }, 800); };
+  const makeRoom = () => { // подпись и печать встают ниже рукописного текста, а не поверх
+    let my = 0; for (const s of strokes) for (const p of s.pts) my = Math.max(my, p.y); if (!my) return;
+    bd.style.minHeight = Math.max(0, my - bd.offsetTop + 24) + "px"; };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  btn.vanish.addEventListener("pointerdown", () => setTimeout(redraw, 0)); btn.vanish.addEventListener("pointerup", () => setTimeout(redraw, 0));
   function sync() { // сравниваю с тем, что на бумаге: стёртое исчезает, новое ждёт пера
     const v = ta.value; let i = 0; while (i < shown.length && i < v.length && shown[i] === v[i]) i++;
     const spans = [...bd.children]; spans.slice(i).forEach((s) => s.remove());
@@ -327,6 +448,7 @@ export async function wishComposer(api) {
       const inkO = INKS[st.ink] || {};
       s.style.setProperty("--a", (0.74 + 0.26 * Math.max(0, ink)).toFixed(2)); s.style.top = (Math.random() - 0.5).toFixed(2) + "px";
       if (st.font === "hand" || st.font === "print") s.style.fontWeight = String(Math.round(400 + (st.pen === "brush" ? 260 : st.pen === "qalam" ? 160 : 60) * (0.5 + 0.5 * ink) + Math.random() * 40));
+      if (L.say) { const ch = s.textContent; if (/[\p{L}\p{N}'’-]/u.test(ch)) wordBuf += ch; else if (wordBuf) { sayWord(wordBuf); wordBuf = ""; } }
       s.classList.remove("w"); s.classList.add("on"); if (inkO.c1) setTimeout(() => s.classList.add("ox"), 400); if (inkO.vanish) setTimeout(() => s.classList.add("gone"), 1600);
       if (!/\s/.test(s.textContent) && pn.dip) ink -= 1 / pn.dip;
       await sleep(/\s/.test(s.textContent) ? 20 : Math.max(10, pn.speed - left * 2.2));
@@ -345,19 +467,37 @@ export async function wishComposer(api) {
   setTimeout(() => ta.focus(), 300);
   const wb = bar.querySelector("[data-when]");
   if (wb) wb.onclick = () => { atMidnight = !atMidnight; wb.textContent = atMidnight ? "🕛 Доставить ровно в полночь" : "⚡ Отправить сразу"; bar.querySelector("[data-seal]").textContent = atMidnight ? "✉️ Запечатать и положить под ёлку" : "✉️ Запечатать и отправить"; };
-  const text = await new Promise((res) => { bar.querySelector("[data-seal]").onclick = () => { const t = ta.value.trim(); if (!t || t === prevOpen.trim()) { api.toast("Напиши хотя бы пару слов ✍️"); ta.focus(); return; } res(t); }; });
-  ta.blur(); tools.remove(); chips.remove(); bar.style.visibility = "hidden";
+  const text = await new Promise((res) => { bar.querySelector("[data-seal]").onclick = () => { const t = ta.value.trim(); if ((!t || t === prevOpen.trim()) && !strokes.length) { api.toast("Напиши хотя бы пару слов ✍️"); ta.focus(); return; } res(t); }; });
+  ta.blur(); tools.remove(); chips.remove(); bar.style.visibility = "hidden"; bub?.remove(); if (hand) setHand(false); makeRoom(); pen.classList.remove("grab"); well.classList.remove("grab"); ta.style.pointerEvents = "none";
 
   // подпись пишется пером, потом — печать
   paper.querySelectorAll("span.hold").forEach((s) => s.classList.remove("hold")); kick();
   while (paper.querySelector("span.w") && !stopped) await sleep(120);
   await sleep(250); pen.style.transition = "opacity .4s"; pen.style.opacity = "0"; well.style.opacity = "0";
-  paper.scrollTop = paper.scrollHeight; paper.querySelector(".wseal").style.transform = "scale(1) rotate(-12deg)"; await sleep(700);
+  let sealC = "", sealStyle = "";
+  if (st.doc === "ny") { paper.scrollTop = paper.scrollHeight; paper.querySelector(".wseal").style.transform = "scale(1) rotate(-12deg)"; await sleep(700); }
+  else { // 👆 приложи палец — ставится твоя личная печать, как печать султана: значит, приказ именно твой
+    const pnS = P(); sealStyle = pnS.stamp ? "stamp" : (st.pen === "qalam" || st.doc === "firman") ? "ottoman" : "wax";
+    const row = document.createElement("div"); row.className = "sealrow"; row.innerHTML = `<div class="spot"><span style="font-size:2.2em">👆</span></div><div class="lbl"><b>Место для печати</b><br>Приложи палец и подержи —<br>поставится твоя личная печать</div>`;
+    paper.querySelector(".tail").append(row); await frame(); row.scrollIntoView({ block: "end", behavior: "smooth" });
+    const spot = row.querySelector(".spot");
+    await new Promise((res) => { let t0 = 0, raf = 0;
+      const tick = () => { const k = Math.min(1, (performance.now() - t0) / 600); spot.style.setProperty("--p", k * 100 + "%"); if (k >= 1) { spot.onpointerup = spot.onpointerleave = null; res(); } else raf = requestAnimationFrame(tick); };
+      spot.onpointerdown = (e) => { e.preventDefault(); spot.setPointerCapture?.(e.pointerId); t0 = performance.now(); tick(); }; spot.onpointerup = spot.onpointerleave = () => { cancelAnimationFrame(raf); spot.style.setProperty("--p", "0%"); };
+      ov.querySelector("[data-x]").addEventListener("click", res, { once: true }); });
+    if (stopped) return;
+    sealC = await Qm.sealCode(Qm.sealSeed(S), text + "|" + (api.me || "")); api.save?.();
+    const c = document.createElement("canvas"), dpr = devicePixelRatio || 1; c.width = c.height = Math.round(110 * dpr); c.className = "stamp";
+    Qm.drawSeal(c.getContext("2d"), 55 * dpr, 55 * dpr, 50 * dpr, { name: api.me || "", seed: Qm.sealSeed(S), style: sealStyle, color: pnS.stamp ? "#b3261e" : pnS.wax, code: sealC });
+    spot.replaceWith(c); navigator.vibrate?.(35); row.querySelector(".lbl").innerHTML = `<b>Личная печать</b><br>${esc(api.me || "")}<br>№ ${sealC}`;
+    await sleep(1300);
+  }
   if (stopped) return;
 
   // открытка для получателя (её увидят и в обычном Telegram)
   const d = D(), ink0 = INKS[st.ink] || INKS.sepia;
-  const card = { to: first, text, me: api.me || "", year: mid.getFullYear(), title: fill(d.title), tail: [fill(d.close), fill(d.sign)].filter(Boolean).join("\n"), place: fill(d.place), doc: st.doc, ink: st.ink, paper: st.paper, font: st.font, pen: st.pen };
+  const card = { to: first, text, me: api.me || "", year: mid.getFullYear(), title: fill(d.title), tail: [fill(d.close), fill(d.sign)].filter(Boolean).join("\n"), place: fill(d.place), doc: st.doc, ink: st.ink, paper: st.paper, font: st.font, pen: st.pen,
+    seal: sealStyle ? { style: sealStyle, code: sealC, seed: Qm.sealSeed(S) } : null, strokes: strokes.length ? strokes.map((s) => ({ pts: s.pts, a: s.a })) : null };
   const blob = await renderCard(card);
 
   // 4) письмо складывается в конверт: под ёлку или улетает к адресату
@@ -381,6 +521,8 @@ export async function wishComposer(api) {
   // 5) отправка (отложенная — Telegram сам доставит в полночь)
   const h = (s) => esc(s);
   const lines = [card.title && d.title && st.doc !== "ny" ? card.title : NY ? "✉️ Новогоднее пожелание" : "", ink0.vanish ? `<spoiler>${h(text)}</spoiler>` : h(text), card.tail ? h(card.tail) : "", card.place ? h(card.place) : ""].filter(Boolean);
+  if (strokes.length) lines.push("✍️ Часть письма написана от руки — смотри на картинке");
+  if (sealC) lines.push(`🔏 Личная печать: ${h(api.me || "")}, № ${sealC}`);
   let caption = (ink0.vanish ? "🕯 Написано исчезающими чернилами — нажми на скрытый текст, чтобы проявить\n\n" : "") + lines.map((l, i) => (i === 0 && !l.startsWith("<") ? h(l) : l)).join("\n\n");
   if (caption.length > 1020) caption = ink0.vanish ? caption.slice(0, 1000) + "…</spoiler>" : caption.slice(0, 1020);
   try {
@@ -426,7 +568,9 @@ export async function renderCard(o) {
   const reserve = 150 + tailLines.length * 58 + (placeL ? 70 : 0);
   let size = 54; const maxW = W - 220;
   const wrap = (sz) => { x.font = F(sz); const lines = []; for (const para of text.split(/\n/)) { let line = ""; for (const w of para.split(/\s+/)) { const t = line ? line + " " + w : w; if (x.measureText(t).width > maxW - (doc.ini && !lines.length ? sz * 1.3 : 0) && line) { lines.push(line); line = w; } else line = t; } lines.push(line); } return lines; };
-  let lines = wrap(size); while (lines.length * size * 1.45 > H - y - reserve - 40 && size > 26) { size -= 2; lines = wrap(size); }
+  let hb = null; if (o.strokes?.length) { let a = 1e9, b = -1e9, cc = 1e9, dd = -1e9; for (const s of o.strokes) for (const p of s.pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); cc = Math.min(cc, p.y); dd = Math.max(dd, p.y); } hb = { a, b, cc, dd }; }
+  const handH = hb ? Math.min(H * 0.42, (hb.dd - hb.cc) * Math.min(maxW / Math.max(1, hb.b - hb.a), 2.4)) : 0; // место под рукописное
+  let lines = wrap(size); while (lines.length * size * 1.45 > H - y - reserve - 40 - handH && size > 24) { size -= 2; lines = wrap(size); }
   x.globalAlpha = ink.vanish ? 0.09 : 1; x.fillStyle = inkFill(y, H - reserve);
   let yy = y + size;
   lines.forEach((l, i) => {
@@ -436,13 +580,20 @@ export async function renderCard(o) {
     yy += size * 1.45;
   });
   x.globalAlpha = 1;
+  if (o.strokes?.length) { // от руки: весь рисунок вписывается в свободное место под текстом
+    const { a, b, cc, dd } = hb;
+    const top0 = text ? yy - size * 0.6 : y, avail = H - reserve - 30 - top0, k = Math.min(maxW / Math.max(1, b - a), avail / Math.max(1, dd - cc), 2.4);
+    const Qm = await import("./quill.js" + Q); x.save(); x.translate(110 + (maxW - (b - a) * k) / 2, top0); x.scale(k, k); x.translate(-a, -cc);
+    for (const s of o.strokes) Qm.drawStroke(x, { pts: s.pts, a: ink.vanish ? 0.09 : s.a }, ink.gold || ink.silver ? inkFill(0, H) : ink.c1 || ink.c); x.restore(); yy = top0 + (dd - cc) * k + size;
+  }
   if (ink.vanish) { x.textAlign = "center"; x.fillStyle = "#8a6a3a"; x.font = F(38); x.fillText("🕯 Написано исчезающими чернилами", W / 2, yy + 30); x.font = F(30); x.fillText("проявить — нажми на скрытый текст под картинкой", W / 2, yy + 80); x.textAlign = "left"; }
   x.textAlign = "right"; x.fillStyle = head; let ty = H - 150 - (tailLines.length - 1) * 58 - (placeL ? 60 : 0); const tailTop = ty;
   tailLines.forEach(([t, i]) => { x.font = F(i === 0 ? 46 : 42, i === 0 ? 600 : 400); x.fillText(t, W - 110, ty); ty += 58; });
   if (placeL) { x.textAlign = sealed ? "right" : "left"; x.fillStyle = ink.c1 || ink.c; x.font = F(32); x.fillText(placeL.slice(0, 56), sealed ? W - 110 : 110, ty + 4); }
   if (sealed) { // печать — слева от подписи
     const sx = 190, sy = Math.min(H - 190, tailTop + 20); x.save();
-    if (pn.stamp) { x.fillStyle = "#b3261e"; x.globalAlpha = 0.85; x.fillRect(sx - 60, sy - 60, 120, 120); x.globalAlpha = 1; x.fillStyle = "#fff"; x.font = "bold 78px serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("印", sx, sy + 4); }
+    if (o.seal) { const Qm = await import("./quill.js" + Q); Qm.drawSeal(x, sx, sy, 78, { name: me, seed: o.seal.seed, style: o.seal.style, color: pn.stamp ? "#b3261e" : pn.wax, code: o.seal.code }); }
+    else if (pn.stamp) { x.fillStyle = "#b3261e"; x.globalAlpha = 0.85; x.fillRect(sx - 60, sy - 60, 120, 120); x.globalAlpha = 1; x.fillStyle = "#fff"; x.font = "bold 78px serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("印", sx, sy + 4); }
     else { const g = x.createRadialGradient(sx - 20, sy - 20, 5, sx, sy, 72); g.addColorStop(0, "#ffffff55"); g.addColorStop(0.3, pn.wax); g.addColorStop(1, pn.wax); x.fillStyle = g; x.beginPath(); for (let a = 0; a < 6.3; a += 0.3) { const r = 66 + Math.sin(a * 5) * 4; x.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); } x.fill(); x.strokeStyle = "#ffffff30"; x.lineWidth = 4; x.beginPath(); x.arc(sx, sy, 46, 0, 7); x.stroke(); x.font = `56px ${emo}`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(doc.seal, sx, sy + 2); }
     x.restore();
   }
