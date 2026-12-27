@@ -1,19 +1,17 @@
 {
   "channels": {
     "mobile": {
-      "version": "5.50.0",
+      "version": "5.50.1",
       "date": "2026-12-27",
       "notes": [
-        "🤖 Ключ любого ИИ: Claude, ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, Perplexity и другие — сервис и модель определяются сами",
-        "🧪 Кнопка «Проверить ключ» в настройках"
+        "🤖 Ключ ИИ — одно поле: вставил, и он сам сохраняется и проверяется"
       ]
     },
     "desktop": {
-      "version": "5.50.0",
+      "version": "5.50.1",
       "date": "2026-12-27",
       "notes": [
-        "🤖 Ключ любого ИИ: Claude, ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, Perplexity и другие",
-        "🖥 Можно подключить свой ИИ на этом ПК (Ollama, LM Studio)"
+        "🤖 Ключ ИИ — одно поле: вставил, и он сам сохраняется и проверяется"
       ],
       "shell": {
         "version": "2.12",
