@@ -142,6 +142,10 @@ const TUNES = {
   yaman: { bpm: 104, ins: "sitar", key: "C", n: "C5:0.5 D5:0.5 E5:0.5 F#5:0.5 G5:1.5 A5:0.5 G5 F#5:0.5 E5:0.5 D5 C5:2 E5:0.5 G5:0.5 A5:0.5 B5:0.5 C6:2 B5:0.5 A5:0.5 G5 E5:0.5 D5:0.5 C5:3" }, // индийская рага Яман
   freygish: { bpm: 120, ins: "box", key: "E", n: "E5 F5 G#5 A5 B5:2 A5 G#5 F5 G#5 E5:2 E5:0.5 F5:0.5 G#5:0.5 A5:0.5 B5 C6 B5 A5 G#5 F5 E5:3" }, // еврейский лад фрейгиш
   waltz: { bpm: 150, ins: "pluck", key: "A", n: "A4 C5 E5 A5:2 G5 E5 F5:2 E5 D5 C5 B4 A4:3 E5 A5 C6 E6:2 D6 C6 B5:2 A5 G#5 A5:3" }, // мексиканский вальс
+  wewish: { bpm: 168, ins: "bell", key: "G", n: "D5 G5 G5:0.5 A5:0.5 G5:0.5 F#5:0.5 E5 E5 E5 A5 A5:0.5 B5:0.5 A5:0.5 G5:0.5 F#5 D5 D5 B5 B5:0.5 C6:0.5 B5:0.5 A5:0.5 G5 E5 D5:0.5 D5:0.5 E5 A5 F#5 G5:3" }, // We Wish You a Merry Christmas, народная
+  deck: { bpm: 150, ins: "box", key: "C", n: "G5:1.5 F5:0.5 E5 D5 C5 D5 E5 C5 D5:0.5 E5:0.5 F5:0.5 D5:0.5 E5:1.5 D5:0.5 C5 B4 C5:2 G5:1.5 F5:0.5 E5 D5 C5 D5 E5 C5 D5:0.5 E5:0.5 F5:0.5 D5:0.5 E5:1.5 D5:0.5 C5 B4 C5:2" }, // Deck the Halls, валлийская народная
+  mountain: { bpm: 150, ins: "pluck", key: "A", n: "A4:0.5 B4:0.5 C5:0.5 D5:0.5 E5:0.5 C5:0.5 E5 D#5:0.5 B4:0.5 D#5 D5:0.5 Bb4:0.5 D5 A4:0.5 B4:0.5 C5:0.5 D5:0.5 E5:0.5 C5:0.5 E5:0.5 A5:0.5 G5:0.5 E5:0.5 C5:0.5 E5:0.5 G5:2" }, // «В пещере горного короля», Григ
+  elise: { bpm: 120, ins: "box", key: "A", n: "E5:0.5 D#5:0.5 E5:0.5 D#5:0.5 E5:0.5 B4:0.5 D5:0.5 C5:0.5 A4 r:0.5 C4:0.5 E4:0.5 A4:0.5 B4 r:0.5 E4:0.5 G#4:0.5 B4:0.5 C5 r:0.5 E4:0.5 E5:0.5 D#5:0.5 E5:0.5 D#5:0.5 E5:0.5 B4:0.5 D5:0.5 C5:0.5 A4 r:0.5 C4:0.5 E4:0.5 A4:0.5 B4 r:0.5 E4:0.5 C5:0.5 B4:0.5 A4:2" }, // «К Элизе», Бетховен
   holi: { bpm: 132, ins: "pluck", key: "C", n: "C5:0.5 D5:0.5 E5:0.5 G5:0.5 A5 G5:0.5 E5:0.5 D5 C5:0.5 D5:0.5 E5:2 G5:0.5 A5:0.5 C6:0.5 A5:0.5 G5 E5:0.5 D5:0.5 C5:3" }, // пентатоника
 };
 const TUNE_OF = { newyear: "auld", christmas: "jingle", christmas7: "jingle", lunar: "jasmine", valentine: "canon", holi: "holi", women: "spring", patrick: "jig", fools: "circus", easter: "ode", easterO: "ode", earth: "morning", fitr: "hijaz", adha: "hijaz", ukraine: "shchedryk", defenders: "shchedryk", halloween: "toccata", muertos: "waltz", diwali: "yaman", hanukkah: "freygish" };
@@ -191,6 +195,68 @@ export function playMusic(id, year = new Date().getFullYear()) {
   return true;
 }
 export const musicPlaying = () => !!PLAYING;
+// ---------- фон праздника: музыка по кругу + живой звуковой фон, тихо и не мешая ----------
+const PLAYLIST = {
+  newyear: ["auld", "shchedryk", "jingle", "wewish"], christmas: ["jingle", "wewish", "deck", "shchedryk"], christmas7: ["shchedryk", "jingle", "deck"],
+  halloween: ["toccata", "mountain"], valentine: ["canon", "elise"], easter: ["ode", "morning"], easterO: ["ode", "morning"], earth: ["morning", "ode"], women: ["spring", "elise"],
+  ukraine: ["shchedryk", "ode"], defenders: ["shchedryk"],
+};
+const ALT_INS = { box: ["box", "bell", "pluck", "flute"], bell: ["bell", "box", "pluck"], pluck: ["pluck", "box", "flute"], organ: ["organ", "strings"], strings: ["strings", "flute", "box"], flute: ["flute", "box", "strings"], brass: ["brass", "pluck"], sitar: ["sitar", "pluck"] };
+const AMB = { newyear: ["sleigh", "sparkle"], christmas: ["fire", "sleigh"], christmas7: ["fire", "sleigh"], halloween: ["wind", "owl"], easter: ["birds"], easterO: ["birds"], women: ["birds"], earth: ["birds", "stream"], diwali: ["tanpura"], fitr: ["tanpura"], adha: ["tanpura"], lunar: ["crackers"], ukraine: ["wind_soft", "birds"], defenders: ["wind_soft"], hanukkah: ["fire"], holi: ["drums"], valentine: ["fire"], muertos: ["fire"], patrick: ["drums"], fools: [] };
+const INS_GAIN = { organ: 3, strings: 2, brass: 2.5, sitar: 2.4, flute: 1.2 };
+function scheduleTune(tn, ins, out, r, t0) { // ставит в очередь всю мелодию, возвращает время конца
+  const g = AC.createGain(); g.gain.value = INS_GAIN[ins] || 1; g.connect(out);
+  const beat = 60 / (tn.bpm * (0.93 + r() * 0.12)), transpose = [0, 0, 2, -2, 5, -3][Math.floor(r() * 6)];
+  let t = t0;
+  for (const tok of tn.n.split(/\s+/)) { const [nm, d] = tok.split(":"), dur = (d ? +d : 1) * beat; if (nm !== "r") { const f = freq(nm) * Math.pow(2, transpose / 12); if (f) voice(ins, f, t, dur, g); } t += dur; }
+  const root = freq(tn.key + "3") * Math.pow(2, transpose / 12); for (let tt = t0; tt < t - beat; tt += beat * 4) voice("strings", root, tt, beat * 3.6, g, 0.45);
+  return t;
+}
+let NOISE = null;
+const noiseBuf = () => { if (NOISE && NOISE.sampleRate === AC.sampleRate) return NOISE; const len = AC.sampleRate * 2, b = AC.createBuffer(1, len, AC.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } return (NOISE = b); }; // «коричневый» шум
+const white = (dur) => { const len = Math.max(1, Math.floor(AC.sampleRate * dur)), b = AC.createBuffer(1, len, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); return b; };
+class Ambience {
+  constructor(kinds, out) { this.out = out; this.timers = []; this.nodes = []; for (const k of kinds) this[k]?.(); }
+  every(min, max, fn) { const go = () => { fn(); this.timers.push(setTimeout(go, min + Math.random() * (max - min))); }; this.timers.push(setTimeout(go, Math.random() * min)); }
+  loopNoise(type, f, q, vol, lfo) { const s = AC.createBufferSource(); s.buffer = noiseBuf(); s.loop = true; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = AC.createGain(); g.gain.value = vol; s.connect(fl).connect(g).connect(this.out); s.start(); this.nodes.push(s);
+    if (lfo) { const o = AC.createOscillator(), og = AC.createGain(); o.frequency.value = lfo[0]; og.gain.value = lfo[1]; o.connect(og).connect(fl.frequency); o.start(); this.nodes.push(o); const o2 = AC.createOscillator(), og2 = AC.createGain(); o2.frequency.value = lfo[0] * 0.7; og2.gain.value = vol * 0.6; o2.connect(og2).connect(g.gain); o2.start(); this.nodes.push(o2); } }
+  burst(dur, type, f, vol, at = 0) { const s = AC.createBufferSource(); s.buffer = white(dur); const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; const g = AC.createGain(); g.gain.value = vol; s.connect(fl).connect(g).connect(this.out); s.start(AC.currentTime + at); }
+  ping(f, dur, vol, at = 0, type = "sine", glide) { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + at; o.type = type; o.frequency.setValueAtTime(f, t); if (glide) o.frequency.exponentialRampToValueAtTime(glide, t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0003, t + dur); o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.05); }
+  fire() { this.loopNoise("lowpass", 420, 0.5, 0.22); this.every(70, 320, () => this.burst(0.015 + Math.random() * 0.03, "highpass", 1800 + Math.random() * 2500, 0.08 + Math.random() * 0.25)); } // камин
+  wind() { this.loopNoise("bandpass", 520, 1.3, 0.5, [0.07, 320]); } // вой ветра
+  wind_soft() { this.loopNoise("bandpass", 700, 0.8, 0.16, [0.05, 250]); } // ветер в поле
+  stream() { this.loopNoise("highpass", 1400, 0.4, 0.05, [0.3, 400]); } // ручей
+  birds() { this.every(900, 3800, () => { const n = 2 + Math.floor(Math.random() * 5), f = 2400 + Math.random() * 2400; for (let i = 0; i < n; i++) this.ping(f * (0.9 + Math.random() * 0.25), 0.07 + Math.random() * 0.06, 0.035, i * 0.11, "sine", f * (1.15 + Math.random() * 0.3)); }); } // птицы
+  owl() { this.every(14000, 26000, () => { this.ping(390, 0.38, 0.09, 0, "sine", 360); this.ping(380, 0.55, 0.09, 0.55, "sine", 340); }); } // сова
+  sleigh() { this.every(5000, 11000, () => { const n = 8 + Math.floor(Math.random() * 10); for (let i = 0; i < n; i++) { const f = 4800 + Math.random() * 2800; this.ping(f, 0.18, 0.018, i * 0.05 + Math.random() * 0.02); this.ping(f * 2.3, 0.1, 0.008, i * 0.05); } }); } // бубенцы саней
+  sparkle() { this.every(8000, 19000, () => { this.burst(0.7, "lowpass", 260, 0.45); for (let i = 0; i < 10; i++) this.burst(0.03, "highpass", 3000, 0.08, 0.3 + Math.random() * 0.6); }); } // далёкий салют
+  crackers() { this.every(12000, 24000, () => { const n = 8 + Math.floor(Math.random() * 14); for (let i = 0; i < n; i++) this.burst(0.04, "bandpass", 1500 + Math.random() * 2000, 0.25, i * (0.05 + Math.random() * 0.06)); }); } // хлопушки
+  tanpura() { const play = () => { const t = [196, 261.6, 261.6, 130.8]; t.forEach((f, i) => { const o = AC.createOscillator(), lp = AC.createBiquadFilter(), g = AC.createGain(), at = AC.currentTime + i * 1.05; o.type = "sawtooth"; o.frequency.value = f; lp.type = "lowpass"; lp.frequency.value = 1400; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.03, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0003, at + 3.6); o.connect(lp).connect(g).connect(this.out); o.start(at); o.stop(at + 3.7); }); }; play(); this.timers.push(setInterval(play, 4200)); } // танпура
+  drums() { let k = 0; this.timers.push(setInterval(() => { const st = k++ % 8; if (st === 0 || st === 3 || st === 6) this.ping(95, 0.22, 0.12, 0, "sine", 55); if (st === 2 || st === 5) this.burst(0.05, "bandpass", 2600, 0.07); }, 230)); } // барабанный ритм
+  stop() { this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); for (const n of this.nodes) { try { n.stop(); } catch { /* */ } } }
+}
+export class Background {
+  constructor(h) { this.h = h; this.r = rng(hashStr(h.id + h.year + Date.now())); this.master = AC.createGain(); this.master.gain.value = 0; this.master.connect(bus().in); this.mus = AC.createGain(); this.mus.connect(this.master); this.amb = AC.createGain(); this.amb.gain.value = 0.5; this.amb.connect(this.master); this.i = Math.floor(this.r() * 10); this.loop = 0; this.on = true; }
+  start(vol) { this.ambience = new Ambience(AMB[this.h.id] || [], this.amb); this.setVol(vol, 2.5); this.next(); return this; }
+  setVol(v, sec = 0.6) { try { this.master.gain.setTargetAtTime(v, AC.currentTime, sec / 3); } catch { /* */ } }
+  next() {
+    if (!this.on) return;
+    const list = PLAYLIST[this.h.id] || [TUNE_OF[this.h.id] || "ode"], tid = list[this.i % list.length], tn = TUNES[tid];
+    const alts = ALT_INS[tn.ins] || [tn.ins], ins = alts[(this.loop + Math.floor(this.i / list.length)) % alts.length]; // каждый круг — другой инструмент
+    const end = scheduleTune(tn, ins, this.mus, this.r, AC.currentTime + 0.15);
+    this.i++; this.loop++;
+    this.timer = setTimeout(() => this.next(), (end - AC.currentTime) * 1000 + 2500 + this.r() * 3500); // небольшая тишина между мелодиями
+  }
+  stop() { this.on = false; clearTimeout(this.timer); this.ambience?.stop(); try { this.master.gain.setTargetAtTime(0, AC.currentTime, 0.25); } catch { /* */ } const m = this.master; setTimeout(() => { try { m.disconnect(); } catch { /* */ } }, 1500); }
+}
+// играет ли сейчас что-то своё (голосовое, видео, музыка в чате) — тогда фон затихает
+const MEDIA = new Set();
+try {
+  const op = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...a) { MEDIA.add(this); const del = () => MEDIA.delete(this); this.addEventListener("pause", del, { once: true }); this.addEventListener("ended", del, { once: true }); return op.apply(this, a); };
+} catch { /* */ }
+export const mediaPlaying = () => { for (const m of MEDIA) { if (!m.isConnected && m.paused) { MEDIA.delete(m); continue; } if (!m.paused && !m.muted && m.volume > 0) return true; } return false; };
+
 export function say(text) { // «Хо-хо-хо!» — голосом устройства
   try { const u = new SpeechSynthesisUtterance(text); u.lang = "ru-RU"; u.pitch = 0.3; u.rate = 0.85; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* */ }
 }
@@ -477,10 +543,10 @@ export function greetCard(h, now, api, { preview = false } = {}) {
   d.style.cssText = `position:fixed;left:50%;top:14%;transform:translateX(-50%) scale(.9);opacity:0;z-index:60;min-width:min(88vw,420px);max-width:92vw;padding:1.2em 1.4em;border-radius:1.4em;text-align:center;color:#fff;
     background:linear-gradient(135deg,${pal[0]}cc,${(pal[1] || pal[0])}cc 55%,${(pal[2] || pal[0])}cc);box-shadow:0 20px 60px #0008, inset 0 0 0 1px #fff4;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .45s cubic-bezier(.2,1.4,.4,1),opacity .35s;text-shadow:0 2px 8px #0006`;
   d.innerHTML = `<div style="font-size:1.6em;font-weight:800;line-height:1.2">${h.greet(h.year, now)}</div><div style="margin-top:.4em;font-size:1.05em;opacity:.95">${sub || ""}</div>
-    <div style="display:flex;gap:.6em;justify-content:center;margin-top:1em"><button data-a="snd" style="border:0;border-radius:2em;padding:.6em 1.1em;font:inherit;font-weight:700;background:#fff3;color:#fff;cursor:pointer">${musicPlaying() ? "⏹ Тише" : "🎵 Музыка"}</button><button data-a="ok" style="border:0;border-radius:2em;padding:.6em 1.2em;font:inherit;font-weight:700;background:#fff;color:#222;cursor:pointer">${preview ? "Закрыть" : "Спасибо!"}</button></div>`;
+    <div style="display:flex;gap:.6em;justify-content:center;margin-top:1em"><button data-a="snd" style="border:0;border-radius:2em;padding:.6em 1.1em;font:inherit;font-weight:700;background:#fff3;color:#fff;cursor:pointer">${api.S?.holMuted ? "🎵 Включить музыку" : "🔇 Тише"}</button><button data-a="ok" style="border:0;border-radius:2em;padding:.6em 1.2em;font:inherit;font-weight:700;background:#fff;color:#222;cursor:pointer">${preview ? "Закрыть" : "Спасибо!"}</button></div>`;
   document.body.appendChild(d); requestAnimationFrame(() => { d.style.opacity = "1"; d.style.transform = "translateX(-50%) scale(1)"; });
   const close = () => { d.style.opacity = "0"; d.style.transform = "translateX(-50%) scale(.9)"; setTimeout(() => d.remove(), 400); };
-  d.querySelector("[data-a=snd]").onclick = (e) => { if (musicPlaying()) { stopMusic(); e.target.textContent = "🎵 Музыка"; } else { playSound(h.snd, h.year); playMusic(h.id, h.year); e.target.textContent = "⏹ Тише"; } };
+  d.querySelector("[data-a=snd]").onclick = (e) => { ac(); if (api.S) { api.S.holMuted = !api.S.holMuted; api.save?.(); } e.target.textContent = api.S?.holMuted ? "🎵 Включить музыку" : "🔇 Тише"; if (!api.S?.holMuted) playSound(h.snd, h.year); api.tick?.(); };
   d.querySelector("[data-a=ok]").onclick = close;
   setTimeout(close, preview ? 12000 : 20000);
   return d;
@@ -493,11 +559,28 @@ export function startHolidays(api) {
   let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false, pending = null, nextGuest = 0, lastTap = 0;
   const soundOn = () => S.holSound !== false && !api.busy?.();
   const unlocked = () => AC && AC.state === "running";
-  const startMusic = (h) => { if (S.holMusic === false || !soundOn()) return; if (unlocked()) { playSound(h.snd, h.year); playMusic(h.id, h.year); pending = null; } else pending = h; };
+  let bg = null;
+  const vol = () => Math.max(0.05, Math.min(1, S.holVol ?? 0.4));
+  const wantBg = (h) => !!h && S.holidays !== false && S.holMusic !== false && S.holSound !== false && !S.holMuted && !document.hidden && !api.busy?.() && !mediaPlaying() && unlocked() && !musicPlaying();
+  const bgSync = (h) => { // фон играет всегда, пока идёт праздник; звонок/голосовое/свернул — затихает и сам возвращается
+    if (bg && (!h || bg.h.id !== h.id || bg.h.year !== h.year)) { bg.stop(); bg = null; }
+    const want = wantBg(h);
+    if (want && !bg) bg = new Background(h).start(vol());
+    else if (!want && bg) { bg.stop(); bg = null; }
+    musicBtn(h);
+  };
+  const musicBtn = (h) => { // 🎵 / 🔇 в шапке — выключить одним касанием
+    let b = document.querySelector("#holmbtn");
+    if (!h || S.holidays === false || S.holMusic === false || S.holSound === false) { b?.remove(); return; }
+    const sh = document.querySelector("#sidehead"); if (!sh) return;
+    if (!b) { b = document.createElement("button"); b.id = "holmbtn"; b.className = "flat"; b.title = "Праздничная музыка"; b.onclick = (e) => { e.stopPropagation(); ac(); S.holMuted = !S.holMuted; api.save?.(); api.toast?.(S.holMuted ? "🔇 Праздничная музыка выключена" : "🎵 Праздничная музыка включена"); tick(); }; sh.insertBefore(b, sh.querySelector("#ghostbtn")); }
+    const t = S.holMuted ? "🔇" : "🎵"; if (b.textContent !== t) b.textContent = t;
+  };
+  const startMusic = () => {};
   // iPhone/iPad и браузеры дают звук только после первого касания — музыка начнётся с ним, сама
   addEventListener("pointerdown", (e) => {
     if (S.holSound !== false) ac();
-    if (pending && soundOn()) { const h = pending; pending = null; setTimeout(() => { playSound(h.snd, h.year); playMusic(h.id, h.year); }, 60); }
+    setTimeout(tick, 80); // звук разблокирован — фон праздника начинает играть
     const n = performance.now(); if (ov && S.holTaps !== false && n - lastTap > 250 && !e.target.closest?.("input,textarea,select,.modal,#vg-hcard")) { lastTap = n; ov.tap(e.clientX, e.clientY); }
   }, { passive: true, capture: true });
   const setAcc = (c) => { const r = document.documentElement; if (c) { if (oldAcc === null) oldAcc = r.style.getPropertyValue("--acc"); r.style.setProperty("--acc", c); } else if (oldAcc !== null) { oldAcc ? r.style.setProperty("--acc", oldAcc) : r.style.removeProperty("--acc"); oldAcc = null; } };
@@ -510,7 +593,7 @@ export function startHolidays(api) {
     if (s <= 10 && s > 0) chip.style.transform = `translateX(-50%) scale(${1.2 + (10 - s) * 0.05})`;
   };
   const tick = () => {
-    if (S.holidays === false) { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); chip?.remove(); chip = null; return; }
+    if (S.holidays === false) { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); chip?.remove(); chip = null; bgSync(null); return; }
     const n = now(), list = holidaysOn(n), h = list[0] || null;
     const key = h ? h.id + h.year : null;
     if (key !== cur) {
@@ -521,14 +604,13 @@ export function startHolidays(api) {
         const seen = S.holSeen || (S.holSeen = {});
         const dayKey = key + ":" + ymd(n);
         if (!seen[key] || (h.id === "hanukkah" && !seen[dayKey])) { seen[key] = 1; seen[dayKey] = 1; api.save?.(); setTimeout(() => greetCard(h, n, api), 1800); }
-        const mk = "m:" + dayKey; // музыка — раз в день на праздник, при первом открытии
-        if (!seen[mk]) { seen[mk] = 1; api.save?.(); setTimeout(() => startMusic(h), 1500); }
         nextGuest = performance.now() + 5000;
       }
     }
     if (ov) ov.paused = !!api.busy?.();
     if (ov && h && S.holDecor !== false) keepDecor(h, ov.pal, n);
     if (api.busy?.() && musicPlaying()) stopMusic(); // начался звонок — музыка замолкает
+    bgSync(h);
     if (ov && h && !ov.paused && !document.hidden && performance.now() > nextGuest) { // гость праздника
       const V = ov.visit(); nextGuest = performance.now() + 45000 + Math.random() * 45000;
       if (V?.say && soundOn() && unlocked() && S.holVoice !== false) setTimeout(() => say(V.say), 1200);
@@ -541,11 +623,13 @@ export function startHolidays(api) {
       greetCard({ ...h, greet: () => `С Новым ${n.getFullYear()} годом! 🎆` }, n, api);
     }
   };
+  api.tick = () => tick();
   tick(); timer = setInterval(tick, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
   return {
     tick,
-    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); if (S.holMusic === false || S.holSound === false) stopMusic(); tick(); }, // после смены настроек
+    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); if (S.holMusic === false || S.holSound === false) stopMusic(); bg?.stop(); bg = null; tick(); }, // после смены настроек
+    setVolume(v) { S.holVol = v; bg?.setVol(vol()); },
     preview(id, year) { // посмотреть любую тему (на 12 секунд)
       const h0 = H.find((x) => x.id === id); if (!h0) return;
       const y = year || now().getFullYear(), h = { ...h0, year: y, day: h0.date(y) || now() };
