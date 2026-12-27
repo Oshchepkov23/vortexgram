@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.50.3";
-import * as P from "./privacy.js?v=5.50.3";
-import { THEMES, applyTheme } from "./themes.js?v=5.50.3";
+import * as V from "./voice.js?v=5.50.4";
+import * as P from "./privacy.js?v=5.50.4";
+import { THEMES, applyTheme } from "./themes.js?v=5.50.4";
 
-const TG_URL = "./vendor/telegram.js?v=5.50.3";
+const TG_URL = "./vendor/telegram.js?v=5.50.4";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.50.3";
+const APP_VERSION = "5.50.4";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -866,7 +866,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.50.3").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.50.4").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1980,7 +1980,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.50.3");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.50.4");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -2009,7 +2009,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.50.3");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.50.4");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -2018,7 +2018,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.50.3"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.50.4"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2236,7 +2236,7 @@ async function toggleCallMic() {
 }
 async function pickVideoFx(tgt) {
   const target = () => (tgt && typeof tgt.set === "function" ? tgt : FX?.vfx); // кружок передаёт свой обработчик; в звонке — FX.vfx
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.50.3");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.50.4");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2883,7 +2883,7 @@ async function aiPickModel(id, key) {
   let m = p.def || null;
   try {
     if (p.kind === "anthropic") { const r = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } }); if (r.ok) m = take((await r.json()).data.map((x) => x.id)) || m; }
-    else if (p.kind === "gemini") { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } }); if (r.ok) { const l = (await r.json()).models.filter((x) => x.supportedGenerationMethods?.includes("generateContent")).map((x) => x.name.replace("models/", "")).filter((x) => /gemini/.test(x) && !/image|tts|embed|live|audio|thinking|exp|vision|learnlm/.test(x)); m = l.filter((x) => /flash/.test(x) && !/lite/.test(x)).sort().reverse()[0] || l.sort().reverse()[0] || m; } }
+    else if (p.kind === "gemini") { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } }); if (r.ok) { const l = (await r.json()).models.filter((x) => x.supportedGenerationMethods?.includes("generateContent")).map((x) => x.name.replace("models/", "")).filter((x) => /gemini/.test(x) && !/image|tts|embed|live|audio|thinking|exp|vision|learnlm/.test(x)); S.aiGemList = l; m = l.filter((x) => /flash/.test(x) && !/lite/.test(x)).sort().reverse()[0] || l.sort().reverse()[0] || m; } }
     else if (!p.nolist) { const base = (id === "custom" || id === "local") && S.aiBase ? S.aiBase : p.base; const r = await fetch(base.replace(/\/$/, "") + "/models", { headers: { Authorization: "Bearer " + key } }); if (r.ok) { const j = await r.json(); const l = (j.data || j.models || []).map((x) => x.id || x.name).filter(Boolean); m = (id === "openrouter" ? m : take(l)) || m || l[0]; } }
   } catch { /* список не получили — беру модель по умолчанию */ }
   if (!m && p.kind === "anthropic") m = S.aiModel || "claude-haiku-5-5";
@@ -2897,12 +2897,26 @@ async function aiCall(id, key, system, text) {
       body: JSON.stringify({ model, max_tokens: 1200, system, messages: [{ role: "user", content: text }] }) });
     const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error?.message || r.status), { status: r.status }); return j.content.map((x) => x.text || "").join("");
   }
-  if (p.kind === "gemini") {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system || " " }] }, contents: [{ role: "user", parts: [{ text }] }], generationConfig: { maxOutputTokens: 1200 } }) });
-    const j = await r.json();
-    if (!r.ok && /model/i.test(j.error?.message || "") && !S.__gemTry) { S.__gemTry = 1; try { for (const alt of ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]) { if (alt === model) continue; (S.aiModels ||= {}).gemini = alt; try { const out = await aiCall(id, key, system, text); return out; } catch { /* следующая */ } } } finally { delete S.__gemTry; } delete S.aiModels.gemini; }
-    if (!r.ok) throw Object.assign(new Error((j.error?.message || r.status) + ` (модель: ${model})`), { status: r.status }); return (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("");
+  if (p.kind === "gemini") { // у каждой модели свой бесплатный лимит — если одна упёрлась в лимит, беру следующую
+    const ver = (x) => parseFloat((x.match(/(\d+(\.\d+)?)/) || [0, 0])[1]);
+    const rest = [...new Set([...(S.aiGemList || []), "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash", "gemini-2.0-flash-lite"])]
+      .filter((x) => x !== model && /flash/.test(x)).sort((a, b) => (/lite/.test(b) - /lite/.test(a)) || ver(b) - ver(a));
+    let quota = false, lastErr = null;
+    for (const m of [model, ...rest]) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system || " " }] }, contents: [{ role: "user", parts: [{ text }] }], generationConfig: { maxOutputTokens: 1200 } }) });
+        const j = await r.json().catch(() => ({})), msg = j.error?.message || String(r.status);
+        if (r.ok) { if ((S.aiModels ||= {}).gemini !== m) { S.aiModels.gemini = m; save(); } return (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join(""); }
+        if (r.status === 429 || /quota|RESOURCE_EXHAUSTED|rate/i.test(msg)) { // лимит: короткое ожидание — жду, иначе следующая модель
+          quota = true; const wait = parseFloat((JSON.stringify(j).match(/"retryDelay":"(\d+(\.\d+)?)s"/) || [])[1] || "99");
+          if (attempt === 0 && wait <= 8) { await new Promise((ok) => setTimeout(ok, wait * 1000 + 300)); continue; } lastErr = msg; break; }
+        if (r.status === 404 || /model/i.test(msg)) { lastErr = msg; break; } // такой модели нет — следующая
+        throw Object.assign(new Error(r.status === 400 && /API key/i.test(msg) || r.status === 401 || r.status === 403 ? "Google не принял ключ — проверь, что он скопирован целиком" : msg), { status: r.status });
+      }
+    }
+    if (quota) throw Object.assign(new Error("Google исчерпал бесплатный лимит этого ключа на все модели Gemini. Лимит сам обновится (обычно через сутки). Чтобы без лимитов — включи оплату в aistudio.google.com или вставь ключ другого ИИ."), { status: 429, quota: true });
+    throw new Error(lastErr || "Gemini не ответил");
   }
   const base = ((id === "custom" || id === "local") && S.aiBase ? S.aiBase : p.base || "").replace(/\/$/, ""); if (!base) throw new Error("впиши адрес сервиса в настройках");
   const send = async (tok) => { const body = { model: model || "default", messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: text }] }; body[tok] = 1200;
@@ -2916,12 +2930,19 @@ async function aiCall(id, key, system, text) {
 async function ai(system, text) {
   if (S.aiModelUser && looksKey(S.aiModelUser)) { if (!S.aiKey) S.aiKey = S.aiModelUser; S.aiModelUser = ""; S.aiModels = {}; save(); } // ключ попал в поле «Модель» — переношу
   if (!S.aiKey && S.aiProv !== "local") { await info("ИИ", "Впиши ключ любого ИИ: ☰ → Настройки → Ключ ИИ.\nПодходят Claude, ChatGPT, Gemini, Grok, DeepSeek, Mistral, Groq, OpenRouter, Perplexity и другие.\nБез ключа остальные функции работают."); return null; }
-  const key = (S.aiKey || "").trim(); let last = null;
-  for (const id of S.aiOk && (S.aiProv || "auto") === "auto" ? [S.aiOk] : aiGuess(key)) {
-    try { const out = await aiCall(id, key, system, text); if (S.aiOk !== id) { S.aiOk = id; save(); } return out; }
-    catch (e) { last = e; if (S.aiModels?.[id] && /model|not.?found|does not exist|404/i.test(String(e.message)) && !S.aiModelUser) { delete S.aiModels[id]; try { const out = await aiCall(id, key, system, text); S.aiOk = id; save(); return out; } catch (e2) { last = e2; } } }
+  const keys = (S.aiKey || "").split(/[\s,;]+/).filter(Boolean); if (!keys.length) keys.push(""); let last = null, key = keys[0];
+  const start = Math.min(S.aiKeyIdx || 0, keys.length - 1);
+  for (let n = 0; n < keys.length; n++) { // несколько ключей: у одного кончился лимит — беру следующий
+    const ki = (start + n) % keys.length; key = keys[ki];
+    const ids = S.aiOk && (S.aiProv || "auto") === "auto" && ki === (S.aiKeyIdx || 0) ? [S.aiOk] : aiGuess(key);
+    for (const id of ids) {
+      try { const out = await aiCall(id, key, system, text); if (S.aiOk !== id || (S.aiKeyIdx || 0) !== ki) { S.aiOk = id; S.aiKeyIdx = ki; save(); } return out; }
+      catch (e) { last = e; if (S.aiModels?.[id] && /model|not.?found|does not exist|404/i.test(String(e.message)) && !S.aiModelUser) { delete S.aiModels[id]; try { const out = await aiCall(id, key, system, text); S.aiOk = id; S.aiKeyIdx = ki; save(); return out; } catch (e2) { last = e2; } } }
+    }
+    if (!(last?.status === 429 || last?.quota || /quota|лимит|rate limit|insufficient|billing|credit/i.test(String(last?.message)))) break;
   }
-  if (last) { last.message = String(last.message).split(key).join("•••"); throw last; }
+  for (const k of keys) if (k && last) last.message = String(last.message).split(k).join("•••");
+  if (last) throw last;
   throw new Error("не понял, от какого сервиса этот ключ — выбери «Сервис» в ☰ → Настройки");
 }
 async function aiDo(system, text, title) {
@@ -3088,7 +3109,7 @@ function settingsDialog() {
   if (CHANNEL === "desktop") d.append(pcSettingsBlock());
   const aiBox = document.createElement("div"); aiBox.className = "field";
   if (S.aiModelUser && looksKey(S.aiModelUser)) { if (!S.aiKey) S.aiKey = S.aiModelUser; S.aiModelUser = ""; S.aiModels = {}; save(); }
-  aiBox.innerHTML = `<b>🤖 Ключ ИИ</b><div class="hint">Вставь ключ любого ИИ — остальное приложение сделает само.</div>
+  aiBox.innerHTML = `<b>🤖 Ключ ИИ</b><div class="hint">Вставь ключ любого ИИ — остальное приложение сделает само. Можно вставить несколько ключей через пробел: кончится лимит у одного — возьму следующий.</div>
     <input id="aik" type="text" name="vg-ai-key" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" style="-webkit-text-security:disc" placeholder="${S.aiKey ? "ключ сохранён ✅ — вставь новый, чтобы заменить" : "вставь ключ сюда"}" autocomplete="off">
     <div class="hint" id="aist" style="margin-top:.3em">${S.aiKey && S.aiOk ? "✅ " + esc(AIP[S.aiOk]?.name || S.aiOk) : ""}</div>
     <details style="margin-top:.3em"><summary class="hint">Дополнительно</summary>
@@ -3117,7 +3138,7 @@ function settingsDialog() {
     d.querySelector("#dzm").onclick = () => step(-1); d.querySelector("#dz0").onclick = () => step(0); d.querySelector("#dzp").onclick = () => step(1); show();
   }
   { const sel = d.querySelector("#aip"), base = d.querySelector("#aib"); sel.value = S.aiProv || "auto"; const sh = () => { base.style.display = sel.value === "custom" || sel.value === "local" ? "" : "none"; base.placeholder = sel.value === "local" ? "Адрес (по умолчанию http://localhost:11434/v1)" : "Адрес сервиса: https://…/v1"; }; sh();
-    const apply = () => { const mm = d.querySelector("#aim"); if (looksKey(mm.value.trim())) { if (!d.querySelector("#aik").value.trim()) d.querySelector("#aik").value = mm.value.trim(); mm.value = ""; } if (S.aiModelUser && looksKey(S.aiModelUser)) S.aiModelUser = ""; const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; S.aiOk = ""; S.aiModels = {}; } S.aiProv = sel.value; S.aiBase = base.value.trim(); const m = d.querySelector("#aim").value.trim(); if (m !== (S.aiModelUser || "")) S.aiModels = {}; S.aiModelUser = m; save(); };
+    const apply = () => { const mm = d.querySelector("#aim"); if (looksKey(mm.value.trim())) { if (!d.querySelector("#aik").value.trim()) d.querySelector("#aik").value = mm.value.trim(); mm.value = ""; } if (S.aiModelUser && looksKey(S.aiModelUser)) S.aiModelUser = ""; const k = d.querySelector("#aik").value.trim(); if (k) { S.aiKey = k; S.aiOk = ""; S.aiModels = {}; S.aiKeyIdx = 0; } S.aiProv = sel.value; S.aiBase = base.value.trim(); const m = d.querySelector("#aim").value.trim(); if (m !== (S.aiModelUser || "")) S.aiModels = {}; S.aiModelUser = m; save(); };
     sel.onchange = () => { sh(); S.aiOk = ""; };
     d.querySelector("#aitest").onclick = async () => { apply(); d.querySelector("#aik").value = ""; d.querySelector("#aik").placeholder = "ключ сохранён ✅ — вставь новый, чтобы заменить"; const st = d.querySelector("#aist"); st.textContent = "⏳ Проверяю ключ…";
       try { const r = await ai("Ответь одним коротким словом по-русски.", "Скажи: работает"); st.textContent = r == null ? "" : `✅ Ключ работает: ${AIP[S.aiOk]?.name || S.aiOk}${S.aiModels?.[S.aiOk] || S.aiModelUser ? " · " + (S.aiModelUser || S.aiModels[S.aiOk]) : ""}`; }
@@ -3619,7 +3640,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.50.3"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.50.4"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -4141,7 +4162,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.50.3" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.50.4" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -4209,7 +4230,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.50.3");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.50.4");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4226,7 +4247,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.50.3");
+  VLmod = VLmod || await import("./voicelab.js?v=5.50.4");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4238,7 +4259,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.50.3");
+  RXmod = RXmod || await import("./relax.js?v=5.50.4");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
