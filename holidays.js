@@ -275,6 +275,11 @@ export class Overlay {
       if (i === 0 && this.r() < 0.6) this.pops.push({ x: px + off - g.dir * sz * 0.4, y: py, vx: -g.dir * (0.5 + this.r()), vy: this.r() - 0.2, life: 0, max: 40, e: g.V.trail || "✨", s: 14 });
     }
   }
+  celebrate() { // слово-праздник в сообщении — экран отвечает
+    if (this.def.fireworks) { for (let i = 0; i < 5; i++) setTimeout(() => this.firework(this.W * (0.2 + this.r() * 0.6), this.H * (0.2 + this.r() * 0.3), i === 2), i * 260); return; }
+    const set = this.emo || ["✨", "🎉"];
+    for (let i = 0; i < 34; i++) { const a = -Math.PI / 2 + (this.r() - 0.5) * 1.6, v = 6 + this.r() * 9; this.pops.push({ x: this.W / 2 + (this.r() - 0.5) * this.W * 0.3, y: this.H - 60, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.18, life: 0, max: 80 + this.r() * 40, e: set[Math.floor(this.r() * set.length)], s: 24 + this.r() * 18 }); }
+  }
   tap(px, py) { // касание — щепотка праздничных значков разлетается из пальца
     const set = this.emo || ["✨", "🎉", "⭐"];
     for (let i = 0; i < 7; i++) { const a = this.r() * Math.PI * 2, v = 2 + this.r() * 4; this.pops.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, g: 0.15, life: 0, max: 45 + this.r() * 20, e: set[Math.floor(this.r() * set.length)], s: 18 + this.r() * 10 }); }
@@ -365,6 +370,104 @@ export class Overlay {
   stop() { cancelAnimationFrame(this.raf); removeEventListener("resize", this.onR); this.c.remove(); }
 }
 
+
+// ---------- праздничный интерфейс: каждый праздник украшает само приложение ----------
+// badge — значок на аватарках; hang — что висит под шапками; corner — «сцена» в углу чата; wall — узор фона чата;
+// cap — снежные шапки; flags — флажки-гирлянда; web — паутина; splash — пятна красок; ph — подсказка в поле ввода;
+// words — слова в сообщении, на которые экран отвечает салютом/сердечками и т.п.
+const DECOR = {
+  newyear: { badge: "❄️", cap: true, hang: ["⭐", "🎄", "🔔", "❄️", "🎁", "🔔"], corner: ["🎄", "🎁", "🎁"], wall: ["❄️", "✨", "🎄"], ph: (d) => d.getMonth() === 0 ? "С Новым годом! Напиши что-нибудь…" : "С наступающим! Напиши что-нибудь…", empty: ["🎄", (d) => d.getMonth() === 0 ? `С Новым ${d.getFullYear()} годом!` : `Скоро ${d.getFullYear() + 1}!`], words: /с\s*нов(ым|ым\s*год)|нов(ым|ий|ого)\s*(год|рок)|наступающ|happy\s*new\s*year|з\s*новим/i },
+  christmas: { badge: "🎄", cap: true, hang: ["🔔", "⭐", "🕯️", "🔔"], corner: ["🎄", "⛄", "🎁"], wall: ["❄️", "⭐"], ph: () => "С Рождеством! Напиши что-нибудь…", empty: ["⛄", () => "С Рождеством!"], words: /рождеств|різдв|merry\s*christmas/i },
+  christmas7: { badge: "🎄", cap: true, hang: ["🔔", "⭐", "🔔"], corner: ["🎄", "⛄"], wall: ["❄️", "⭐"], ph: () => "С Рождеством! Напиши что-нибудь…", empty: ["⛄", () => "С Рождеством!"], words: /рождеств|різдв/i },
+  lunar: { badge: "🧧", hang: ["🏮", "🏮", "🧧", "🏮", "🏮"], long: true, corner: ["🐉", "🧧", "🍊"], wall: ["🏮", "✨"], ph: () => "Счастливого Лунного Нового года!", empty: ["🏮", () => "С Лунным Новым годом!"], words: /лунн|китайск.*год|lunar|新年|春节/i },
+  valentine: { badge: "❤️", hang: ["💖", "💘", "💖", "💗"], corner: ["💝", "🌹"], wall: ["💗", "💕"], ph: () => "Напиши что-нибудь тёплое 💌", empty: ["💘", () => "С Днём влюблённых!"], words: /люблю|кохаю|love|❤|💕|💖|валентин/i },
+  holi: { badge: "🎨", splash: true, corner: ["🎨", "💦"], wall: ["🎨", "🌈"], ph: () => "Счастливого Холи! 🎨", empty: ["🎨", () => "Счастливого Холи!"], words: /холи|holi|краск/i },
+  women: { badge: "🌷", hang: ["🌷", "🌸", "🌷"], corner: ["💐", "🌷"], wall: ["🌸", "🌷"], ph: () => "С 8 Марта! Напиши что-нибудь…", empty: ["💐", () => "С 8 Марта!"], words: /8\s*марта|с\s*праздник|весн|з\s*8/i },
+  patrick: { badge: "🍀", hang: ["🍀", "🎩", "🍀"], corner: ["🌈", "🪙", "🍀"], wall: ["🍀", "☘️"], ph: () => "Удачи! 🍀", empty: ["🍀", () => "С Днём святого Патрика!"], words: /удач|luck|патрик/i },
+  fools: { badge: "🤡", hang: ["🎈", "🎉", "🎈"], corner: ["🤡", "🎈"], wall: ["😂", "🎈"], ph: () => "Пошути что-нибудь 😄", empty: ["🤡", () => "С Днём смеха!"], words: /ха(ха)+|лол|😂|🤣|шутк|прикол/i, wobble: true },
+  easter: { badge: "🐣", hang: ["🥚", "🌸", "🥚", "🌸"], corner: ["🧺", "🥚", "🐰"], wall: ["🌸", "🥚"], ph: () => "Христос Воскрес! Напиши что-нибудь…", empty: ["🧺", () => "Светлой Пасхи!"], words: /христос\s*воскрес|воистину|пасх|великд/i },
+  easterO: { badge: "🐣", hang: ["🥚", "🌸", "🥚", "🌸"], corner: ["🧺", "🥚", "🐰"], wall: ["🌸", "🥚"], ph: () => "Христос Воскрес! Напиши что-нибудь…", empty: ["🧺", () => "Светлой Пасхи!"], words: /христос\s*воскрес|воистину|пасх|великд/i },
+  earth: { badge: "🌱", hang: ["🍃", "🌍", "🍃"], corner: ["🌳", "🌻"], wall: ["🍃", "🌱"], ph: () => "Береги Землю 🌍", empty: ["🌍", () => "С Днём Земли!"], words: /земл|природ|планет/i },
+  fitr: { badge: "🌙", hang: ["🏮", "🌙", "🏮"], long: true, corner: ["🕌", "🌙"], wall: ["⭐", "🌙"], ph: () => "Ид мубарак! 🌙", empty: ["🌙", () => "Ид мубарак!"], words: /ид\s*мубарак|eid|байрам/i },
+  adha: { badge: "🌙", hang: ["🏮", "🌙", "🏮"], long: true, corner: ["🕌", "🌙"], wall: ["⭐", "🌙"], ph: () => "Ид мубарак! 🌙", empty: ["🌙", () => "Ид мубарак!"], words: /ид\s*мубарак|eid|байрам/i },
+  ukraine: { badge: "💛", flags: ["#0057b7", "#ffd700"], corner: ["🌻", "🌾", "🇺🇦"], wall: ["💙", "💛"], ph: () => "Слава Україні! 💙💛", empty: ["🇺🇦", () => "З Днем Незалежності!"], words: /слава\s*україн|героям\s*слава|незалежн|україн/i },
+  defenders: { badge: "💙", flags: ["#0057b7", "#ffd700"], corner: ["🌻", "🛡️", "🇺🇦"], wall: ["💙", "💛"], ph: () => "Дякуємо захисникам 💙💛", empty: ["🛡️", () => "З Днем захисників і захисниць!"], words: /слава\s*україн|героям\s*слава|захисник|дякую/i },
+  halloween: { badge: "🎃", web: true, hang: ["🦇", "🕷️", "🦇"], long: true, corner: ["🎃", "🕯️", "👻"], wall: ["🦇", "🎃"], ph: () => "Сладость или гадость? 🎃", empty: ["🎃", () => "Счастливого Хэллоуина!"], words: /бу+!|страш|хэллоуин|хеловін|halloween|тыкв|гарбуз/i, dark: true },
+  muertos: { badge: "🌼", flags: ["#ff4f8b", "#ff9a1f", "#7b3fff", "#3fd8ff", "#7dff5f"], corner: ["💀", "🌼", "🕯️"], wall: ["🌼", "💀"], ph: () => "Día de los Muertos 🌼", empty: ["💀", () => "Día de los Muertos"], words: /muertos|мёртв|мертв/i },
+  diwali: { badge: "🪔", hang: ["🪔", "✨", "🪔", "✨"], corner: ["🪔", "🪔", "🌺"], wall: ["✨", "🪔"], ph: () => "Счастливого Дивали! 🪔", empty: ["🪔", () => "Счастливого Дивали!"], words: /дивали|diwali|свет/i },
+  hanukkah: { badge: "🕎", hang: ["✨", "⭐", "✨"], corner: ["🍩", "🪙"], wall: ["⭐", "✨"], ph: () => "Хаг Ханука самеах! 🕎", empty: ["🕎", () => "Хаг Ханука самеах!"], words: /ханук|hanukkah|chanukah/i },
+};
+const svgUrl = (inner, w = 120, h = 120) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'>${inner}</svg>`)}")`;
+export function applyDecor(h, pal, now) {
+  removeDecor();
+  const D = DECOR[h.id]; if (!D) return;
+  const css = [], els = [];
+  const add = (parent, html, cls) => { const p = document.querySelector(parent); if (!p) return; const e = document.createElement("div"); e.className = "hdeco " + (cls || ""); e.innerHTML = html; p.appendChild(e); els.push(e); return e; };
+  css.push(`#sidehead,#chathead,#inputbar,#main{position:relative} .hdeco{position:absolute;pointer-events:none;z-index:6} @media (prefers-reduced-motion:reduce){.hdeco *{animation:none!important}}`);
+  // значок на аватарках
+  css.push(`.chat .ava,#chathead .ava,#cava{position:relative} .chat .ava::after,#cava::after{content:"${D.badge}";position:absolute;right:-.25em;top:-.3em;font-size:.62em;filter:drop-shadow(0 1px 2px #0008);animation:hbob 3s ease-in-out infinite}`);
+  css.push(`@keyframes hbob{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-2px) rotate(8deg)}} @keyframes hswing{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}} @keyframes hglow{0%,100%{filter:drop-shadow(0 0 2px ${pal[0]})}50%{filter:drop-shadow(0 0 10px ${pal[0]})}}`);
+  // украшения висят на ниточках под шапками
+  if (D.hang) for (const where of ["#chathead"]) { // только под шапкой чата — список чатов не закрываю
+    const n = D.hang.length; let html = "";
+    D.hang.forEach((e, i) => { const len = (D.long ? 18 : 8) + ((i * 37) % 3) * (D.long ? 10 : 6); html += `<span style="position:absolute;left:${((i + 0.5) / n) * 100}%;top:0;transform-origin:top center;animation:hswing ${2.6 + (i % 3) * 0.7}s ease-in-out ${i * 0.3}s infinite"><i style="display:block;width:1px;height:${len}px;margin:0 auto;background:#fff6"></i><b style="display:block;font-size:.85em;margin-left:-.5em;opacity:.9;animation:hglow 2.5s ease-in-out ${i * 0.4}s infinite">${e}</b></span>`; });
+    add(where, html, "hhang").style.cssText = "left:30%;right:22%;top:100%;height:0";
+  }
+  // флажки-гирлянда
+  if (D.flags) for (const where of ["#chathead"]) {
+    let html = ""; const n = 16;
+    for (let i = 0; i < n; i++) html += `<i style="position:absolute;left:${(i / n) * 100}%;top:${Math.sin((i / (n - 1)) * Math.PI) * 6}px;width:0;height:0;border-left:.55em solid transparent;border-right:.55em solid transparent;border-top:.9em solid ${D.flags[i % D.flags.length]};transform-origin:top;animation:hswing ${2 + (i % 4) * 0.4}s ease-in-out ${i * 0.15}s infinite;opacity:.9"></i>`;
+    add(where, html, "hflags").style.cssText = "left:2%;right:2%;top:100%;height:1em";
+  }
+  // снежные шапки на шапках и строке ввода
+  if (D.cap) {
+    const snow = svgUrl(`<path d='M0 0H120V6C110 14 104 4 94 9S80 16 70 8 52 12 44 7 26 15 16 8 4 12 0 7Z' fill='white' opacity='.92'/>`, 120, 16);
+    css.push(`#sidehead::before,#chathead::before,#inputbar::before{content:"";position:absolute;left:0;right:0;top:-2px;height:14px;background:${snow} repeat-x;background-size:120px 14px;pointer-events:none;z-index:5;filter:drop-shadow(0 2px 2px #0003)}`);
+  }
+  // паутина в углах
+  if (D.web) {
+    const web = svgUrl(`<g stroke='%23ffffff' stroke-opacity='.35' fill='none' stroke-width='1'>${[0, 15, 30, 45, 60, 75, 90].map((a) => `<line x1='0' y1='0' x2='${120 * Math.cos((a * Math.PI) / 180)}' y2='${120 * Math.sin((a * Math.PI) / 180)}'/>`).join("")}${[25, 50, 75, 100].map((r) => `<path d='M${r} 0 Q${r * 0.75} ${r * 0.3} ${r * 0.7} ${r * 0.7} Q${r * 0.3} ${r * 0.75} 0 ${r}'/>`).join("")}</g>`).replace(/%23/g, "#");
+    css.push(`#main::after{content:"";position:absolute;right:0;top:3.4em;width:110px;height:110px;background:${web};transform:scaleX(-1);pointer-events:none;z-index:4} #side{position:relative} #side::after{content:"";position:absolute;left:0;bottom:0;width:110px;height:110px;background:${web};transform:scaleY(-1);pointer-events:none;z-index:4}`);
+  }
+  // пятна красок (Холи)
+  if (D.splash) css.push(`#main::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;background:${pal.slice(0, 4).map((c, i) => `radial-gradient(circle at ${[8, 92, 85, 12][i]}% ${[12, 18, 88, 80][i]}%, ${c}55 0, transparent 22%)`).join(",")}}`);
+  // узор фона чата
+  if (D.wall) {
+    const w = svgUrl(D.wall.map((e, i) => `<text x='${20 + i * 55}' y='${40 + (i % 2) * 50}' font-size='26' opacity='.09' transform='rotate(${i % 2 ? 14 : -12} ${20 + i * 55} ${40 + (i % 2) * 50})'>${e}</text>`).join(""), 130, 120);
+    css.push(`#msgs{background-image:${w}!important;background-repeat:repeat!important}`);
+  }
+  // «сцена» в углу чата
+  if (D.corner) {
+    const html = D.corner.map((e, i) => `<span style="display:inline-block;font-size:${i ? 1.5 : 2.6}em;margin-left:-.15em;vertical-align:bottom;animation:hbob ${3 + i}s ease-in-out ${i * 0.5}s infinite">${e}</span>`).join("");
+    const c = add("#main", html, "hcorner"); if (c) c.style.cssText = "right:.4em;bottom:4.2em;filter:drop-shadow(0 4px 8px #0006)";
+    css.push(`.hcorner{opacity:.9} @media (max-width:700px){.hcorner{font-size:.6em;opacity:.55}}`); // на телефоне — маленькая и прозрачная, сообщения не закрывает
+  }
+  // свои сообщения — с праздничным переливом
+  css.push(`.row.out .bub{background-image:linear-gradient(135deg,transparent 40%,${pal[0]}26 100%)}`);
+  if (D.dark) css.push(`#msgs{box-shadow:inset 0 0 120px #000a}`);
+  if (D.wobble) css.push(`#ctitle{display:inline-block;animation:hbob 2.4s ease-in-out infinite}`);
+  // экран «выбери чат» и подсказка в поле ввода
+  const ec = document.querySelector("#emptychat");
+  if (ec && D.empty) { ec.dataset.hold = ec.dataset.hold || ec.innerHTML; ec.innerHTML = `<div><div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div><div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div><div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`; }
+  const inp = document.querySelector("#input");
+  if (inp && D.ph) { inp.dataset.hold = inp.dataset.hold ?? inp.placeholder; inp.placeholder = D.ph(now); }
+  const st = document.createElement("style"); st.id = "vg-hdecor"; st.textContent = css.join("\n"); document.head.appendChild(st);
+  document.body.classList.add("hol-" + h.id);
+  DEC = { els, id: h.id, words: D.words };
+}
+let DEC = null;
+export function removeDecor() {
+  document.querySelector("#vg-hdecor")?.remove();
+  document.querySelectorAll(".hdeco").forEach((e) => e.remove());
+  [...document.body.classList].filter((c) => c.startsWith("hol-")).forEach((c) => document.body.classList.remove(c));
+  const ec = document.querySelector("#emptychat"); if (ec?.dataset.hold) { ec.innerHTML = ec.dataset.hold; delete ec.dataset.hold; }
+  const inp = document.querySelector("#input"); if (inp && inp.dataset.hold !== undefined) { inp.placeholder = inp.dataset.hold; delete inp.dataset.hold; }
+  DEC = null;
+}
+// шапки и строка ввода перерисовываются приложением — украшения вешаю заново, если пропали
+export function keepDecor(h, pal, now) { if (DEC && DEC.id === h.id) { for (const sel of ["#chathead"]) { const p = document.querySelector(sel); if (p && !p.querySelector(".hdeco") && (DECOR[h.id].hang || DECOR[h.id].flags)) return applyDecor(h, pal, now); } } }
+export const decorWords = () => DEC?.words || null;
+
 // ---------- карточка поздравления ----------
 export function greetCard(h, now, api, { preview = false } = {}) {
   document.querySelector("#vg-hcard")?.remove();
@@ -407,13 +510,14 @@ export function startHolidays(api) {
     if (s <= 10 && s > 0) chip.style.transform = `translateX(-50%) scale(${1.2 + (10 - s) * 0.05})`;
   };
   const tick = () => {
-    if (S.holidays === false) { ov?.stop(); ov = null; cur = null; setAcc(null); chip?.remove(); chip = null; return; }
+    if (S.holidays === false) { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); chip?.remove(); chip = null; return; }
     const n = now(), list = holidaysOn(n), h = list[0] || null;
     const key = h ? h.id + h.year : null;
     if (key !== cur) {
-      ov?.stop(); ov = null; setAcc(null); cur = key;
+      ov?.stop(); ov = null; setAcc(null); cur = key; removeDecor();
       if (h) {
         ov = new Overlay(h, { intensity: S.holIntensity ?? 1 }); setAcc(h.acc);
+        if (S.holDecor !== false) applyDecor(h, ov.pal, n);
         const seen = S.holSeen || (S.holSeen = {});
         const dayKey = key + ":" + ymd(n);
         if (!seen[key] || (h.id === "hanukkah" && !seen[dayKey])) { seen[key] = 1; seen[dayKey] = 1; api.save?.(); setTimeout(() => greetCard(h, n, api), 1800); }
@@ -423,6 +527,7 @@ export function startHolidays(api) {
       }
     }
     if (ov) ov.paused = !!api.busy?.();
+    if (ov && h && S.holDecor !== false) keepDecor(h, ov.pal, n);
     if (api.busy?.() && musicPlaying()) stopMusic(); // начался звонок — музыка замолкает
     if (ov && h && !ov.paused && !document.hidden && performance.now() > nextGuest) { // гость праздника
       const V = ov.visit(); nextGuest = performance.now() + 45000 + Math.random() * 45000;
@@ -440,17 +545,19 @@ export function startHolidays(api) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
   return {
     tick,
-    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); if (S.holMusic === false || S.holSound === false) stopMusic(); tick(); }, // после смены настроек
+    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); if (S.holMusic === false || S.holSound === false) stopMusic(); tick(); }, // после смены настроек
     preview(id, year) { // посмотреть любую тему (на 12 секунд)
       const h0 = H.find((x) => x.id === id); if (!h0) return;
       const y = year || now().getFullYear(), h = { ...h0, year: y, day: h0.date(y) || now() };
       const p = new Overlay(h, { intensity: S.holIntensity ?? 1 }); if (ov) ov.paused = true;
+      applyDecor(h, p.pal, now());
       if (h.fx === "fireworks") { p.yearText(String(y + 1)); for (let i = 0; i < 4; i++) setTimeout(() => p.firework(innerWidth * (0.2 + Math.random() * 0.6), innerHeight * 0.25, true), i * 500); }
       greetCard(h, now(), api, { preview: true }); if (S.holSound !== false) { playSound(h.snd, y); if (S.holMusic !== false) playMusic(h.id, y); }
       setTimeout(() => { const V = p.visit(); if (V?.say && S.holSound !== false && S.holVoice !== false) setTimeout(() => say(V.say), 1200); }, 1500);
       const onTap = (e) => p.tap(e.clientX, e.clientY); addEventListener("pointerdown", onTap, { passive: true });
-      setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; }, 14000);
+      setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; removeDecor(); const c = holidaysOn(now())[0]; if (c && ov && S.holDecor !== false) applyDecor(c, ov.pal, now()); }, 14000);
     },
     current: () => holidaysOn(now())[0] || null,
+    onText(t) { const re = decorWords(); if (ov && re && re.test(t || "")) { ov.celebrate(); if (S.holSound !== false && AC?.state === "running") playSound(holidaysOn(now())[0]?.snd || "chime"); } }, // слово-праздник в сообщении
   };
 }
