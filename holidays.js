@@ -270,13 +270,59 @@ function vowel(t, f0, dur, pan, F, vol, glide = 0.85) { // гласный зву
   o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
 }
 const O_FORM = [[480, 7, 1.6], [820, 9, 0.8], [2600, 12, 0.12]], A_FORM = [[760, 7, 1.4], [1250, 9, 0.8], [2700, 12, 0.12]], U_FORM = [[330, 8, 1.6], [700, 10, 0.5]];
-export function voiceFx(kind, dir = 1) {
-  if (!ac()) return; const t = AC.currentTime + 0.12, pan = -0.6 * dir;
-  if (kind === "santa") { // Хо-хо-хо! — низкий добрый смех, сани едут слева направо (или наоборот)
-    [0, 0.42, 0.84].forEach((d, i) => vowel(t + d, 118 - i * 9, 0.34, pan + dir * i * 0.35, O_FORM, 0.55));
+/* 🎙 свой голос Деда Мороза: человек записывает себя, приложение делает голос ниже, басовитее и «больше» */
+const SV_KEY = "vgSantaVoice"; let svBuf = null, svLoaded = false;
+export const hasSantaVoice = () => { try { return !!localStorage.getItem(SV_KEY); } catch { return false; } };
+export function clearSantaVoice() { try { localStorage.removeItem(SV_KEY); } catch { /* */ } svBuf = null; svLoaded = false; }
+function pitchShift(x, r) { /* сдвиг высоты вниз без замедления: зёрна по 46 мс, каждое играется медленнее */
+  const N = 2048, H = 512, out = new Float32Array(x.length), wsum = new Float32Array(x.length), w = new Float32Array(N);
+  for (let i = 0; i < N; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  for (let p = 0; p + N < x.length; p += H) for (let i = 0; i < N; i++) { const q = p + i * r, j = q | 0, f = q - j; out[p + i] += w[i] * (x[j] * (1 - f) + x[j + 1] * f); wsum[p + i] += w[i]; }
+  for (let i = 0; i < out.length; i++) if (wsum[i] > 1e-3) out[i] /= wsum[i];
+  return out;
+}
+export async function makeSantaVoice(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), raw = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close?.();
+  const sr = raw.sampleRate; let x = new Float32Array(raw.length); for (let c = 0; c < raw.numberOfChannels; c++) { const d = raw.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / raw.numberOfChannels; }
+  let a = 0, b = x.length - 1; const th = 0.02; while (a < b && Math.abs(x[a]) < th) a++; while (b > a && Math.abs(x[b]) < th) b--; /* срезаем тишину по краям */
+  x = x.slice(Math.max(0, a - sr * 0.05), Math.min(x.length, b + sr * 0.15)); if (x.length < sr * 0.3) throw new Error("Слишком тихо — скажи громче");
+  if (x.length > sr * 8) x = x.slice(0, sr * 8);
+  const lo = pitchShift(x, 0.74), lo2 = lo;
+  const off = new OfflineAudioContext(1, x.length + sr * 0.2, sr), buf = off.createBuffer(2, x.length, sr); buf.copyToChannel(lo, 0); buf.copyToChannel(lo2, 1);
+  const src = off.createBufferSource(); src.buffer = buf; const split = off.createChannelSplitter(2), g1 = off.createGain(), g2 = off.createGain(), dl = off.createDelay(); g2.gain.value = 0.35; dl.delayTime.value = 0.018;
+  const sum = off.createGain(), ls = off.createBiquadFilter(), hs = off.createBiquadFilter(), mid = off.createBiquadFilter(), comp = off.createDynamicsCompressor();
+  ls.type = "lowshelf"; ls.frequency.value = 220; ls.gain.value = 6; mid.type = "peaking"; mid.frequency.value = 2500; mid.Q.value = 1; mid.gain.value = -3; hs.type = "highshelf"; hs.frequency.value = 6500; hs.gain.value = -6;
+  comp.threshold.value = -22; comp.ratio.value = 4; src.connect(split); split.connect(g1, 0); split.connect(dl, 1); dl.connect(g2); g1.connect(sum); g2.connect(sum); sum.connect(ls).connect(mid).connect(hs).connect(comp).connect(off.destination); src.start();
+  const res = await off.startRendering(), y = res.getChannelData(0); let pk = 0; for (const v of y) pk = Math.max(pk, Math.abs(v)); const k = pk > 0 ? 0.9 / pk : 1;
+  const sr2 = 22050, n = Math.floor((y.length * sr2) / sr), pcm = new Int16Array(n); for (let i = 0; i < n; i++) pcm[i] = Math.max(-1, Math.min(1, y[Math.floor((i * sr) / sr2)] * k)) * 32767;
+  const hdr = new DataView(new ArrayBuffer(44)), str = (o, t) => { for (let i = 0; i < 4; i++) hdr.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); hdr.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); hdr.setUint32(16, 16, true); hdr.setUint16(20, 1, true); hdr.setUint16(22, 1, true); hdr.setUint32(24, sr2, true); hdr.setUint32(28, sr2 * 2, true); hdr.setUint16(32, 2, true); hdr.setUint16(34, 16, true); str(36, "data"); hdr.setUint32(40, n * 2, true);
+  const bytes = new Uint8Array(44 + n * 2); bytes.set(new Uint8Array(hdr.buffer), 0); bytes.set(new Uint8Array(pcm.buffer), 44);
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  try { localStorage.setItem(SV_KEY, btoa(bin)); } catch { throw new Error("Не хватило места — запиши покороче"); }
+  svBuf = null; svLoaded = false; return true;
+}
+async function santaBuf() {
+  if (svLoaded) return svBuf; svLoaded = true;
+  try { const b64 = localStorage.getItem(SV_KEY); if (!b64 || !ac()) return null; const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); svBuf = await AC.decodeAudioData(u.buffer); } catch { svBuf = null; }
+  return svBuf;
+}
+export async function playSantaVoice(dir = 1) {
+  const b = await santaBuf(); if (!b || !ac()) return false;
+  const s = AC.createBufferSource(), g = AC.createGain(), pn = AC.createStereoPanner ? AC.createStereoPanner() : null; s.buffer = b; g.gain.value = 1.6;
+  if (pn) { pn.pan.setValueAtTime(-0.5 * dir, AC.currentTime); pn.pan.linearRampToValueAtTime(0.5 * dir, AC.currentTime + b.duration); }
+  s.connect(g); (pn ? g.connect(pn) : g).connect(bus().in); s.start(); return true;
+}
+function bells(t, dir) { /* бубенцы саней по всему пролёту */
     for (let i = 0; i < 40; i++) { const tt = t + i * 0.14 + Math.random() * 0.05, f = 4800 + Math.random() * 2600, o = AC.createOscillator(), g = AC.createGain(), pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
       o.frequency.value = f; g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.03, tt + 0.005); g.gain.exponentialRampToValueAtTime(0.0003, tt + 0.2); if (pn) pn.pan.value = Math.max(-1, Math.min(1, -dir + (2 * dir * i) / 40));
-      o.connect(g); (pn ? g.connect(pn) : g).connect(bus().in); o.start(tt); o.stop(tt + 0.25); } // бубенцы саней по всему пролёту
+      o.connect(g); (pn ? g.connect(pn) : g).connect(bus().in); o.start(tt); o.stop(tt + 0.25); } 
+}
+export function voiceFx(kind, dir = 1) {
+  if (!ac()) return; const t = AC.currentTime + 0.12, pan = -0.6 * dir;
+  if (kind === "santa") { if (hasSantaVoice()) { playSantaVoice(dir); bells(t, dir); return; } // Хо-хо-хо! — низкий добрый смех, сани едут слева направо (или наоборот)
+    [0, 0.42, 0.84].forEach((d, i) => vowel(t + d, 118 - i * 9, 0.34, pan + dir * i * 0.35, O_FORM, 0.55));
+    bells(t, dir);
   } else if (kind === "laugh") { [0, 0.2, 0.4, 0.6].forEach((d, i) => vowel(t + d, 210 - i * 12, 0.16, pan, A_FORM, 0.4, 0.92)); }
   else if (kind === "ghost") { vowel(t, 260, 1.8, pan, U_FORM, 0.5, 1.6); vowel(t + 1.9, 180, 0.35, -pan, U_FORM, 0.6, 0.7); }
 }
@@ -651,7 +697,7 @@ export function startHolidays(api) {
     bgSync(h);
     if (ov && h && !ov.paused && !document.hidden && performance.now() > nextGuest) { // гость праздника
       const V = ov.visit(); nextGuest = performance.now() + 45000 + Math.random() * 45000;
-      if (V && soundOn() && unlocked() && S.holVoice !== false) { const dir = ov.guest?.dir || 1; if (V.fx) setTimeout(() => voiceFx(V.fx, dir), 700); if (V.say) setTimeout(() => say(V.say), 2300); }
+      if (V && soundOn() && unlocked() && S.holVoice !== false) { const dir = ov.guest?.dir || 1; if (V.fx) setTimeout(() => voiceFx(V.fx, dir), 700); if (V.say && !(V.fx === "santa" && hasSantaVoice())) setTimeout(() => say(V.say), 2300); }
     }
     if (h) countdown(h); else { chip?.remove(); chip = null; }
     // полночь Нового года: большой салют с цифрами года
@@ -675,7 +721,7 @@ export function startHolidays(api) {
       applyDecor(h, p.pal, now());
       if (h.fx === "fireworks") { p.yearText(String(y + 1)); for (let i = 0; i < 4; i++) setTimeout(() => p.firework(innerWidth * (0.2 + Math.random() * 0.6), innerHeight * 0.25, true), i * 500); }
       greetCard(h, now(), api, { preview: true }); if (S.holSound !== false) { playSound(h.snd, y); if (S.holMusic !== false) playMusic(h.id, y); }
-      setTimeout(() => { const V = p.visit(); if (V && S.holSound !== false && S.holVoice !== false) { if (V.fx) setTimeout(() => voiceFx(V.fx, p.guest?.dir || 1), 700); if (V.say) setTimeout(() => say(V.say), 2300); } }, 1500);
+      setTimeout(() => { const V = p.visit(); if (V && S.holSound !== false && S.holVoice !== false) { if (V.fx) setTimeout(() => voiceFx(V.fx, p.guest?.dir || 1), 700); if (V.say && !(V.fx === "santa" && hasSantaVoice())) setTimeout(() => say(V.say), 2300); } }, 1500);
       const onTap = (e) => p.tap(e.clientX, e.clientY); addEventListener("pointerdown", onTap, { passive: true });
       setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; removeDecor(); const c = holidaysOn(now())[0]; if (c && ov && S.holDecor !== false) applyDecor(c, ov.pal, now()); }, 14000);
     },
