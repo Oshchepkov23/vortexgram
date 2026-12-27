@@ -123,6 +123,78 @@ const SOUNDS = {
 };
 export function playSound(kind, year = new Date().getFullYear()) { if (!ac()) return; try { (SOUNDS[kind] || SOUNDS.chime)(rng(hashStr(kind + year))); } catch { /* */ } }
 
+
+// ---------- музыка: у каждого праздника своя мелодия (всё — давно общественное достояние) ----------
+// запись: НОТА[октава][:доли] через пробел, r — пауза. Темп — долей в минуту.
+const TUNES = {
+  jingle: { bpm: 210, ins: "bell", key: "C", n: "E5 E5 E5:2 E5 E5 E5:2 E5 G5 C5:1.5 D5:0.5 E5:4 F5 F5 F5:1.5 F5:0.5 F5 E5 E5 E5:0.5 E5:0.5 E5 D5 D5 E5 D5:2 G5:2 E5 E5 E5:2 E5 E5 E5:2 E5 G5 C5:1.5 D5:0.5 E5:4 F5 F5 F5:1.5 F5:0.5 F5 E5 E5 E5:0.5 E5:0.5 G5 G5 F5 D5 C5:4" }, // Jingle Bells, 1857
+  auld: { bpm: 96, ins: "box", key: "F", n: "C5 F5:1.5 F5:0.5 F5 A5 G5:1.5 F5:0.5 G5 A5:0.5 G5:0.5 F5:1.5 F5:0.5 A5 C6 D6:3 D6 C6:1.5 A5:0.5 A5 F5 G5:1.5 F5:0.5 G5 A5:0.5 G5:0.5 F5:1.5 D5:0.5 D5 C5 F5:3" }, // Auld Lang Syne, XVIII в.
+  shchedryk: { bpm: 200, ins: "box", key: "G", n: "Bb5 A5:0.5 Bb5:0.5 G5 Bb5 A5:0.5 Bb5:0.5 G5 Bb5 A5:0.5 Bb5:0.5 G5 Bb5 A5:0.5 Bb5:0.5 G5 D6 C6:0.5 Bb5:0.5 A5 D6 C6:0.5 Bb5:0.5 A5 Bb5 A5:0.5 Bb5:0.5 G5 Bb5 A5:0.5 Bb5:0.5 G5:3" }, // «Щедрик», Леонтович 1916
+  ode: { bpm: 150, ins: "box", key: "C", n: "E5 E5 F5 G5 G5 F5 E5 D5 C5 C5 D5 E5 E5:1.5 D5:0.5 D5:2 E5 E5 F5 G5 G5 F5 E5 D5 C5 C5 D5 E5 D5:1.5 C5:0.5 C5:2" }, // «Ода к радости», Бетховен
+  toccata: { bpm: 72, ins: "organ", key: "D", n: "A5:0.25 G5:0.25 A5:2.5 r:0.5 G5:0.25 F5:0.25 E5:0.25 D5:0.25 C#5:1 D5:2.5 r:1 A4:0.25 G4:0.25 A4:2.5 r:0.5 E4:0.5 F4:0.5 C#4:0.5 D4:3" }, // Токката ре минор, Бах
+  morning: { bpm: 126, ins: "flute", key: "E", n: "G5 E5 D5 C5 D5 E5 G5 E5 D5 C5 D5:0.5 E5:0.5 D5:0.5 E5:0.5 G5 E5 G5 A5 E5 A5 G5 E5 D5 C5:3" }, // «Утро», Григ
+  canon: { bpm: 84, ins: "strings", key: "D", n: "F#5:2 E5:2 D5:2 C#5:2 B4:2 A4:2 B4:2 C#5:2 D5 C#5 B4 C#5 D5 C#5 B4 A4 G4 F#4 G4 A4 B4 A4 G4 F#4:2" }, // Канон, Пахельбель
+  spring: { bpm: 140, ins: "strings", key: "E", n: "E5 G#5 G#5 G#5 F#5:0.5 E5:0.5 B5:3 B5:0.5 A5:0.5 G#5 G#5 G#5 F#5:0.5 E5:0.5 B5:3 B5:0.5 A5:0.5 G#5 A5 B5 A5 G#5 F#5:2" }, // «Весна», Вивальди
+  jig: { bpm: 150, ins: "pluck", key: "C", n: "G5:0.5 F#5:0.5 E5:0.5 C5:0.5 C5:0.5 G4:0.5 C5:0.5 C5:0.5 E5:0.5 C5:0.5 E5:0.5 G5:0.5 F#5:0.5 E5:0.5 F5:0.5 D5:0.5 D5:0.5 B4:0.5 D5:0.5 D5:0.5 F5:0.5 D5:0.5 F5:0.5 A5:0.5 G5:0.5 F5:0.5 E5:0.5 C5:0.5 C5:0.5 G4:0.5 C5:0.5 C5:0.5 E5:0.5 D5:0.5 C5:0.5 B4:0.5 C5:1.5" }, // ирландская джига
+  circus: { bpm: 170, ins: "brass", key: "C", n: "C6:0.5 B5:0.5 Bb5:0.5 A5:0.5 Ab5:0.5 G5:0.5 F#5:0.5 G5:0.5 r:0.5 E5:0.5 F5:0.5 F#5:0.5 G5 C6 B5:0.5 Bb5:0.5 A5:0.5 Ab5:0.5 G5:0.5 F#5:0.5 G5:0.5 r:0.5 E5:0.5 D5:0.5 C5:2" }, // цирковой марш
+  jasmine: { bpm: 96, ins: "pluck", key: "G", n: "E5 E5:0.5 G5:0.5 A5:0.5 C6:0.5 C6:0.5 A5:0.5 G5 G5:0.5 A5:0.5 G5:2 E5 E5:0.5 G5:0.5 A5:0.5 C6:0.5 C6:0.5 A5:0.5 G5 G5:0.5 A5:0.5 G5:2 G5 G5 G5 E5:0.5 G5:0.5 A5 A5 G5:2" }, // «Жасмин», китайская народная
+  hijaz: { bpm: 120, ins: "pluck", key: "D", n: "D5:0.5 Eb5:0.5 F#5:0.5 G5:0.5 A5 Bb5:0.5 A5:0.5 G5 F#5:0.5 Eb5:0.5 D5:2 A5:0.5 Bb5:0.5 C6:0.5 Bb5:0.5 A5 G5:0.5 F#5:0.5 G5 Eb5:0.5 F#5:0.5 D5:3" }, // восточный лад хиджаз
+  yaman: { bpm: 104, ins: "sitar", key: "C", n: "C5:0.5 D5:0.5 E5:0.5 F#5:0.5 G5:1.5 A5:0.5 G5 F#5:0.5 E5:0.5 D5 C5:2 E5:0.5 G5:0.5 A5:0.5 B5:0.5 C6:2 B5:0.5 A5:0.5 G5 E5:0.5 D5:0.5 C5:3" }, // индийская рага Яман
+  freygish: { bpm: 120, ins: "box", key: "E", n: "E5 F5 G#5 A5 B5:2 A5 G#5 F5 G#5 E5:2 E5:0.5 F5:0.5 G#5:0.5 A5:0.5 B5 C6 B5 A5 G#5 F5 E5:3" }, // еврейский лад фрейгиш
+  waltz: { bpm: 150, ins: "pluck", key: "A", n: "A4 C5 E5 A5:2 G5 E5 F5:2 E5 D5 C5 B4 A4:3 E5 A5 C6 E6:2 D6 C6 B5:2 A5 G#5 A5:3" }, // мексиканский вальс
+  holi: { bpm: 132, ins: "pluck", key: "C", n: "C5:0.5 D5:0.5 E5:0.5 G5:0.5 A5 G5:0.5 E5:0.5 D5 C5:0.5 D5:0.5 E5:2 G5:0.5 A5:0.5 C6:0.5 A5:0.5 G5 E5:0.5 D5:0.5 C5:3" }, // пентатоника
+};
+const TUNE_OF = { newyear: "auld", christmas: "jingle", christmas7: "jingle", lunar: "jasmine", valentine: "canon", holi: "holi", women: "spring", patrick: "jig", fools: "circus", easter: "ode", easterO: "ode", earth: "morning", fitr: "hijaz", adha: "hijaz", ukraine: "shchedryk", defenders: "shchedryk", halloween: "toccata", muertos: "waltz", diwali: "yaman", hanukkah: "freygish" };
+const NOTE = { C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11 };
+const freq = (nm) => { const m = /^([A-G][#b]?)(\d)$/.exec(nm); return m ? 440 * Math.pow(2, (NOTE[m[1]] + (+m[2] + 1) * 12 - 69) / 12) : 0; };
+let BUS = null;
+function bus() { // общий выход: громкость + лёгкое эхо зала
+  if (BUS && BUS.ctx === AC) return BUS;
+  const g = AC.createGain(); g.gain.value = 1.5;
+  const conv = AC.createConvolver(), len = AC.sampleRate * 1.8, ir = AC.createBuffer(2, len, AC.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  conv.buffer = ir; const wet = AC.createGain(); wet.gain.value = 0.28;
+  g.connect(AC.destination); g.connect(conv).connect(wet).connect(AC.destination);
+  return (BUS = { ctx: AC, in: g });
+}
+function voice(ins, f, t, dur, out, vol = 1) {
+  const a = AC, g = a.createGain(); g.connect(out);
+  const osc = (type, mul, v) => { const o = a.createOscillator(); o.type = type; o.frequency.value = f * mul; const og = a.createGain(); og.gain.value = v; o.connect(og).connect(g); o.start(t); o.stop(t + dur + 1.6); return o; };
+  const env = (atk, peak, rel) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * vol, t + atk); g.gain.exponentialRampToValueAtTime(0.0005, t + rel); };
+  if (ins === "bell") { osc("sine", 1, 0.6); osc("sine", 2.76, 0.18); osc("sine", 5.4, 0.08); osc("sine", 0.5, 0.15); env(0.005, 0.22, dur + 1.2); }
+  else if (ins === "box") { osc("sine", 1, 0.7); osc("sine", 3, 0.12); osc("triangle", 2, 0.1); env(0.004, 0.2, dur + 0.9); }
+  else if (ins === "organ") { const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 2600; g.disconnect(); g.connect(lp).connect(out); for (const [m, v] of [[0.5, 0.35], [1, 0.4], [2, 0.25], [3, 0.12], [4, 0.08]]) osc("sawtooth", m, v * 0.35); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16 * vol, t + 0.03); g.gain.setValueAtTime(0.16 * vol, t + dur * 0.95); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.35); }
+  else if (ins === "flute") { const o = osc("sine", 1, 0.8); osc("sine", 2, 0.06); const lfo = a.createOscillator(), lg = a.createGain(); lfo.frequency.value = 5; lg.gain.value = f * 0.006; lfo.connect(lg).connect(o.frequency); lfo.start(t); lfo.stop(t + dur + 1); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.17 * vol, t + 0.06); g.gain.setValueAtTime(0.15 * vol, t + dur * 0.9); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.25); }
+  else if (ins === "strings") { const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1800; g.disconnect(); g.connect(lp).connect(out); osc("sawtooth", 1, 0.3); osc("sawtooth", 1.004, 0.3); osc("sawtooth", 0.996, 0.25); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.11 * vol, t + 0.12); g.gain.setValueAtTime(0.1 * vol, t + dur * 0.9); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.5); }
+  else if (ins === "brass") { const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(600, t); lp.frequency.linearRampToValueAtTime(2400, t + 0.06); g.disconnect(); g.connect(lp).connect(out); osc("sawtooth", 1, 0.5); osc("square", 0.5, 0.15); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.13 * vol, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0005, t + dur + 0.2); }
+  else if (ins === "sitar") { osc("sawtooth", 1, 0.25); osc("triangle", 2, 0.2); osc("sine", 1.5, 0.08); const o = g; env(0.003, 0.2, dur + 0.8); }
+  else { osc("triangle", 1, 0.7); osc("sine", 2, 0.15); env(0.003, 0.22, dur + 0.6); } // pluck
+}
+let PLAYING = null;
+export function stopMusic() { if (PLAYING) { try { PLAYING.g.gain.setTargetAtTime(0, AC.currentTime, 0.15); } catch { /* */ } clearTimeout(PLAYING.t); PLAYING = null; } }
+export function playMusic(id, year = new Date().getFullYear()) {
+  if (!ac()) return false; stopMusic();
+  const tn = TUNES[TUNE_OF[id] || "ode"], r = rng(hashStr(id + year));
+  const out = AC.createGain(); out.gain.value = { organ: 3, strings: 2, brass: 2.5, sitar: 2.4, flute: 1.2 }[tn.ins] || 1; out.connect(bus().in); // разные инструменты — одна громкость
+  const beat = 60 / (tn.bpm * (0.95 + r() * 0.1)); // темп каждый год чуть другой
+  let t = AC.currentTime + 0.12;
+  const transpose = [0, 0, 2, -2, 5][Math.floor(r() * 5)]; // и тональность
+  const notes = tn.n.split(/\s+/);
+  for (const tok of notes) {
+    const [nm, d] = tok.split(":"), dur = (d ? +d : 1) * beat;
+    if (nm !== "r") { const f = freq(nm) * Math.pow(2, transpose / 12); if (f) voice(tn.ins, f, t, dur, out); }
+    t += dur;
+  }
+  // тихий бас на тонику — объём звучания
+  const root = freq(tn.key + "3") * Math.pow(2, transpose / 12); for (let tt = AC.currentTime + 0.12; tt < t - beat; tt += beat * 4) voice("strings", root, tt, beat * 3.6, out, 0.5);
+  PLAYING = { g: out, t: setTimeout(() => (PLAYING = null), (t - AC.currentTime) * 1000 + 1500) };
+  return true;
+}
+export const musicPlaying = () => !!PLAYING;
+export function say(text) { // «Хо-хо-хо!» — голосом устройства
+  try { const u = new SpeechSynthesisUtterance(text); u.lang = "ru-RU"; u.pitch = 0.3; u.rate = 0.85; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* */ }
+}
+
 // ---------- частицы ----------
 const SPR = new Map(); // эмодзи → картинка (рисуется один раз)
 function sprite(e, px) { const k = e + px; if (SPR.has(k)) return SPR.get(k); const c = document.createElement("canvas"); c.width = c.height = Math.ceil(px * 1.3); const x = c.getContext("2d"); x.font = `${px}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(e, c.width / 2, c.height / 2 + px * 0.05); SPR.set(k, c); return c; }
@@ -144,6 +216,28 @@ const FXDEF = {
   colors: { n: 14, cloud: true },
   fireworks: { n: 0, fireworks: true },
 };
+const VISITORS = { // кто пролетает в какой праздник и что говорит
+  christmas: { seq: ["🦌", "🦌", "🦌", "🛷"], say: "Хо-хо-хо! С Рождеством!", trail: "✨", faceLeft: true },
+  christmas7: { seq: ["🦌", "🦌", "🦌", "🛷"], say: "Хо-хо-хо!", trail: "✨", faceLeft: true },
+  newyear: { seq: ["🦌", "🦌", "🛷", "🎅"], say: "Хо-хо-хо! С Новым годом!", trail: "❄️", faceLeft: true },
+  lunar: { seq: ["🐉", "🧧", "🏮"], trail: "✨", faceLeft: true },
+  valentine: { seq: ["💘"], trail: "💗", y: 0.3 },
+  women: { seq: ["💐"], trail: "🌸", y: 0.3 },
+  patrick: { seq: ["🌈", "🍀"], trail: "🪙", y: 0.12 },
+  fools: { seq: ["🤡", "🎈", "🎈"], say: "Ха-ха-ха!", trail: "🎉" },
+  easter: { seq: ["🐰"], hop: true, trail: "🌸", faceLeft: true },
+  easterO: { seq: ["🐰"], hop: true, trail: "🌸", faceLeft: true },
+  earth: { seq: ["🦋", "🦋"], trail: "🌱", y: 0.35 },
+  fitr: { seq: ["🌙"], trail: "⭐", y: 0.1 },
+  adha: { seq: ["🌙"], trail: "⭐", y: 0.1 },
+  ukraine: { seq: ["🕊️"], trail: "💛", y: 0.2 },
+  defenders: { seq: ["🕊️"], trail: "💙", y: 0.2 },
+  halloween: { seq: ["🧙", "🧹"], say: "У-у-у! Бу!", trail: "🦇", faceLeft: true },
+  muertos: { seq: ["💀", "🎸"], trail: "🌼" },
+  diwali: { seq: ["🪔", "✨"], trail: "💫", y: 0.25 },
+  hanukkah: { seq: ["🕎"], trail: "✨", y: 0.2 },
+  holi: { seq: ["🎨", "💦"], trail: "🌈", y: 0.25 },
+};
 export class Overlay {
   constructor(h, opts = {}) {
     this.h = h; this.intensity = opts.intensity ?? 1; this.year = h.year;
@@ -153,7 +247,7 @@ export class Overlay {
     this.c = Object.assign(document.createElement("canvas"), { id: "vg-holiday" });
     this.c.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:30;";
     document.body.appendChild(this.c); this.x = this.c.getContext("2d");
-    this.def = FXDEF[h.fx] || FXDEF.snow; this.parts = []; this.bursts = []; this.t0 = performance.now(); this.last = 0;
+    this.def = FXDEF[h.fx] || FXDEF.snow; this.parts = []; this.bursts = []; this.pops = []; this.guest = null; this.t0 = performance.now(); this.last = 0;
     const reduce = matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     this.n = Math.round(this.def.n * this.intensity * (reduce ? 0.35 : 1) * (0.85 + r() * 0.3));
     this.emo = this.def.emo ? this.def.emo.slice().sort(() => r() - 0.5).slice(0, Math.max(2, this.def.emo.length - Math.floor(r() * 2))) : null; // набор значков тоже свой каждый год
@@ -161,6 +255,30 @@ export class Overlay {
     this.lights = Array.from({ length: 40 }, (_, i) => ({ c: this.pal[i % this.pal.length], ph: r() * 6, sp: 1.5 + r() * 2.5 })); // гирлянда в цветах праздника
     for (let i = 0; i < this.n; i++) this.parts.push(this.spawn({}, true));
     this.loop = this.loop.bind(this); this.raf = requestAnimationFrame(this.loop);
+  }
+  // 🛷 «гости»: время от времени через экран пролетает герой праздника
+  visit() {
+    const V = VISITORS[this.h.id] || VISITORS[this.h.fx]; if (!V) return null;
+    const dir = this.r() < 0.5 ? 1 : -1;
+    this.guest = { V, dir, t0: performance.now(), dur: V.dur || 7000, y: this.H * (V.y ?? 0.16) };
+    return V;
+  }
+  drawGuest(x, now) {
+    const g = this.guest; if (!g) return;
+    const k = (now - g.t0) / g.dur; if (k > 1) { this.guest = null; return; }
+    const W = this.W, sz = Math.round(Math.min(W, 700) / 11), span = g.V.seq.length * sz * 0.85;
+    const px = g.dir > 0 ? -span + k * (W + span * 2) : W + span - k * (W + span * 2);
+    for (let i = 0; i < g.V.seq.length; i++) {
+      const e = g.V.seq[i], off = (g.dir > 0 ? -i : i) * sz * 0.85, bob = g.V.hop ? -Math.abs(Math.sin(k * 30 + i)) * sz * 0.6 : Math.sin(k * 12 + i * 0.7) * sz * 0.12;
+      const py = (g.V.hop ? this.H - sz * 0.9 : g.y + Math.sin(k * Math.PI * 2) * sz * 0.5) + bob;
+      const sp = sprite(e, sz); x.save(); x.translate(px + off, py); if ((g.dir < 0) !== !!g.V.faceLeft) x.scale(-1, 1); x.drawImage(sp, -sp.width / 2, -sp.height / 2); x.restore();
+      if (i === 0 && this.r() < 0.6) this.pops.push({ x: px + off - g.dir * sz * 0.4, y: py, vx: -g.dir * (0.5 + this.r()), vy: this.r() - 0.2, life: 0, max: 40, e: g.V.trail || "✨", s: 14 });
+    }
+  }
+  tap(px, py) { // касание — щепотка праздничных значков разлетается из пальца
+    const set = this.emo || ["✨", "🎉", "⭐"];
+    for (let i = 0; i < 7; i++) { const a = this.r() * Math.PI * 2, v = 2 + this.r() * 4; this.pops.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, g: 0.15, life: 0, max: 45 + this.r() * 20, e: set[Math.floor(this.r() * set.length)], s: 18 + this.r() * 10 }); }
+    if (this.def.fireworks) this.firework(px, py, false);
   }
   resize() { const d = Math.min(2, devicePixelRatio || 1); this.W = innerWidth; this.H = innerHeight; this.c.width = this.W * d; this.c.height = this.H * d; this.x.setTransform(d, 0, 0, d, 0, 0); }
   spawn(p, first) {
@@ -223,6 +341,9 @@ export class Overlay {
       x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
     }
     if (this.h.fx === "hanukkah") this.menorah(x, W, H, t);
+    this.drawGuest(x, now);
+    for (let i = this.pops.length - 1; i >= 0; i--) { const p = this.pops[i]; p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g || 0) * dt; const sp = sprite(p.e, Math.round(p.s)); x.globalAlpha = Math.max(0, 1 - p.life / p.max); x.drawImage(sp, p.x - sp.width / 2, p.y - sp.height / 2); if (p.life > p.max) this.pops.splice(i, 1); }
+    x.globalAlpha = 1;
     this.garland(x, W, t);
   }
   garland(x, W, t) { // провисающий провод с огоньками вверху экрана
@@ -253,10 +374,10 @@ export function greetCard(h, now, api, { preview = false } = {}) {
   d.style.cssText = `position:fixed;left:50%;top:14%;transform:translateX(-50%) scale(.9);opacity:0;z-index:60;min-width:min(88vw,420px);max-width:92vw;padding:1.2em 1.4em;border-radius:1.4em;text-align:center;color:#fff;
     background:linear-gradient(135deg,${pal[0]}cc,${(pal[1] || pal[0])}cc 55%,${(pal[2] || pal[0])}cc);box-shadow:0 20px 60px #0008, inset 0 0 0 1px #fff4;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:transform .45s cubic-bezier(.2,1.4,.4,1),opacity .35s;text-shadow:0 2px 8px #0006`;
   d.innerHTML = `<div style="font-size:1.6em;font-weight:800;line-height:1.2">${h.greet(h.year, now)}</div><div style="margin-top:.4em;font-size:1.05em;opacity:.95">${sub || ""}</div>
-    <div style="display:flex;gap:.6em;justify-content:center;margin-top:1em"><button data-a="snd" style="border:0;border-radius:2em;padding:.6em 1.1em;font:inherit;font-weight:700;background:#fff3;color:#fff;cursor:pointer">🔊 Праздничный звук</button><button data-a="ok" style="border:0;border-radius:2em;padding:.6em 1.2em;font:inherit;font-weight:700;background:#fff;color:#222;cursor:pointer">${preview ? "Закрыть" : "Спасибо!"}</button></div>`;
+    <div style="display:flex;gap:.6em;justify-content:center;margin-top:1em"><button data-a="snd" style="border:0;border-radius:2em;padding:.6em 1.1em;font:inherit;font-weight:700;background:#fff3;color:#fff;cursor:pointer">${musicPlaying() ? "⏹ Тише" : "🎵 Музыка"}</button><button data-a="ok" style="border:0;border-radius:2em;padding:.6em 1.2em;font:inherit;font-weight:700;background:#fff;color:#222;cursor:pointer">${preview ? "Закрыть" : "Спасибо!"}</button></div>`;
   document.body.appendChild(d); requestAnimationFrame(() => { d.style.opacity = "1"; d.style.transform = "translateX(-50%) scale(1)"; });
   const close = () => { d.style.opacity = "0"; d.style.transform = "translateX(-50%) scale(.9)"; setTimeout(() => d.remove(), 400); };
-  d.querySelector("[data-a=snd]").onclick = () => playSound(h.snd, h.year);
+  d.querySelector("[data-a=snd]").onclick = (e) => { if (musicPlaying()) { stopMusic(); e.target.textContent = "🎵 Музыка"; } else { playSound(h.snd, h.year); playMusic(h.id, h.year); e.target.textContent = "⏹ Тише"; } };
   d.querySelector("[data-a=ok]").onclick = close;
   setTimeout(close, preview ? 12000 : 20000);
   return d;
@@ -266,8 +387,16 @@ export function greetCard(h, now, api, { preview = false } = {}) {
 // api: { S, save, toast, busy() — идёт звонок, now() — текущее время (для проверки) }
 export function startHolidays(api) {
   const S = api.S, now = () => (api.now ? api.now() : new Date());
-  let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false;
-  addEventListener("pointerdown", () => { if (S.holSound !== false) ac(); }, { once: true, passive: true }); // iOS: звук разрешён только после касания
+  let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false, pending = null, nextGuest = 0, lastTap = 0;
+  const soundOn = () => S.holSound !== false && !api.busy?.();
+  const unlocked = () => AC && AC.state === "running";
+  const startMusic = (h) => { if (S.holMusic === false || !soundOn()) return; if (unlocked()) { playSound(h.snd, h.year); playMusic(h.id, h.year); pending = null; } else pending = h; };
+  // iPhone/iPad и браузеры дают звук только после первого касания — музыка начнётся с ним, сама
+  addEventListener("pointerdown", (e) => {
+    if (S.holSound !== false) ac();
+    if (pending && soundOn()) { const h = pending; pending = null; setTimeout(() => { playSound(h.snd, h.year); playMusic(h.id, h.year); }, 60); }
+    const n = performance.now(); if (ov && S.holTaps !== false && n - lastTap > 250 && !e.target.closest?.("input,textarea,select,.modal,#vg-hcard")) { lastTap = n; ov.tap(e.clientX, e.clientY); }
+  }, { passive: true, capture: true });
   const setAcc = (c) => { const r = document.documentElement; if (c) { if (oldAcc === null) oldAcc = r.style.getPropertyValue("--acc"); r.style.setProperty("--acc", c); } else if (oldAcc !== null) { oldAcc ? r.style.setProperty("--acc", oldAcc) : r.style.removeProperty("--acc"); oldAcc = null; } };
   const countdown = (h) => {
     const n = now(), mid = new Date(n.getFullYear() + 1, 0, 1), left = mid - n;
@@ -288,9 +417,17 @@ export function startHolidays(api) {
         const seen = S.holSeen || (S.holSeen = {});
         const dayKey = key + ":" + ymd(n);
         if (!seen[key] || (h.id === "hanukkah" && !seen[dayKey])) { seen[key] = 1; seen[dayKey] = 1; api.save?.(); setTimeout(() => greetCard(h, n, api), 1800); }
+        const mk = "m:" + dayKey; // музыка — раз в день на праздник, при первом открытии
+        if (!seen[mk]) { seen[mk] = 1; api.save?.(); setTimeout(() => startMusic(h), 1500); }
+        nextGuest = performance.now() + 5000;
       }
     }
     if (ov) ov.paused = !!api.busy?.();
+    if (api.busy?.() && musicPlaying()) stopMusic(); // начался звонок — музыка замолкает
+    if (ov && h && !ov.paused && !document.hidden && performance.now() > nextGuest) { // гость праздника
+      const V = ov.visit(); nextGuest = performance.now() + 45000 + Math.random() * 45000;
+      if (V?.say && soundOn() && unlocked() && S.holVoice !== false) setTimeout(() => say(V.say), 1200);
+    }
     if (h) countdown(h); else { chip?.remove(); chip = null; }
     // полночь Нового года: большой салют с цифрами года
     if (h?.id === "newyear" && n.getMonth() === 0 && n.getDate() === 1 && n.getHours() === 0 && n.getMinutes() < 2 && !midnightDone && ov) {
@@ -303,14 +440,16 @@ export function startHolidays(api) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
   return {
     tick,
-    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); tick(); }, // после смены настроек
+    restart() { ov?.stop(); ov = null; cur = null; setAcc(null); if (S.holMusic === false || S.holSound === false) stopMusic(); tick(); }, // после смены настроек
     preview(id, year) { // посмотреть любую тему (на 12 секунд)
       const h0 = H.find((x) => x.id === id); if (!h0) return;
       const y = year || now().getFullYear(), h = { ...h0, year: y, day: h0.date(y) || now() };
       const p = new Overlay(h, { intensity: S.holIntensity ?? 1 }); if (ov) ov.paused = true;
       if (h.fx === "fireworks") { p.yearText(String(y + 1)); for (let i = 0; i < 4; i++) setTimeout(() => p.firework(innerWidth * (0.2 + Math.random() * 0.6), innerHeight * 0.25, true), i * 500); }
-      greetCard(h, now(), api, { preview: true }); if (S.holSound !== false) playSound(h.snd, y);
-      setTimeout(() => { p.stop(); if (ov) ov.paused = false; }, 12000);
+      greetCard(h, now(), api, { preview: true }); if (S.holSound !== false) { playSound(h.snd, y); if (S.holMusic !== false) playMusic(h.id, y); }
+      setTimeout(() => { const V = p.visit(); if (V?.say && S.holSound !== false && S.holVoice !== false) setTimeout(() => say(V.say), 1200); }, 1500);
+      const onTap = (e) => p.tap(e.clientX, e.clientY); addEventListener("pointerdown", onTap, { passive: true });
+      setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; }, 14000);
     },
     current: () => holidaysOn(now())[0] || null,
   };
