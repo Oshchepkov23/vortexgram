@@ -469,6 +469,7 @@ export function applyDecor(h, pal, now) {
   const D = DECOR[h.id]; if (!D) return;
   const css = [], els = [];
   const add = (parent, html, cls) => { const p = document.querySelector(parent); if (!p) return; const e = document.createElement("div"); e.className = "hdeco " + (cls || ""); e.innerHTML = html; p.appendChild(e); els.push(e); return e; };
+  css.push(`#lock.peek .hdeco{opacity:.4;filter:saturate(.6)} body:has(#lock:not(.hidden)) #vg-holiday{opacity:.3}`); // на экране пароля частицы тише — клавиши видно
   css.push(`#sidehead,#chathead,#inputbar,#main{position:relative} .hdeco{position:absolute;pointer-events:none;z-index:6} @media (prefers-reduced-motion:reduce){.hdeco *{animation:none!important}}`);
   // значок на аватарках
   css.push(`.chat .ava,#chathead .ava,#cava{position:relative} .chat .ava::after,#cava::after{content:"${D.badge}";position:absolute;right:-.25em;top:-.3em;font-size:.62em;filter:drop-shadow(0 1px 2px #0008);animation:hbob 3s ease-in-out infinite}`);
@@ -514,15 +515,27 @@ export function applyDecor(h, pal, now) {
   if (D.wobble) css.push(`#ctitle{display:inline-block;animation:hbob 2.4s ease-in-out infinite}`);
   // экран «выбери чат» и подсказка в поле ввода
   const ec = document.querySelector("#emptychat");
-  if (ec && D.empty) { ec.dataset.hold = ec.dataset.hold || ec.innerHTML; ec.innerHTML = `<div><div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div><div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div><div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`; }
+  const winter = ["newyear", "christmas", "christmas7"].includes(h.id);
+  if (ec && D.empty) { ec.dataset.hold = ec.dataset.hold || ec.innerHTML;
+    ec.innerHTML = `<div>${winter ? `<canvas class="htree" style="width:min(70vw,300px);height:min(46vh,400px);display:block;margin:0 auto"></canvas>` : `<div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div>`}<div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div>${winter && API?.wish ? `<button class="main hwish" style="margin-top:.7em;pointer-events:auto">✉️ Написать новогоднее пожелание</button>` : ""}<div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`;
+    ec.querySelector(".hwish")?.addEventListener("click", () => API.wish());
+    const cv = ec.querySelector(".htree"); if (cv) mountTree(cv, h); }
+  // экран пароля: ёлка/праздник и поздравление
+  const lk = document.querySelector("#lock");
+  if (lk) { const g = document.createElement("div"); g.className = "hdeco hlock"; g.style.cssText = "position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + .5em);text-align:center;font-weight:800;font-size:1em;color:" + pal[0] + ";text-shadow:0 2px 10px #000a;z-index:2;pointer-events:none"; g.textContent = (D.empty?.[1](now) || h.name); lk.appendChild(g); els.push(g);
+    if (winter) { const cv = document.createElement("canvas"); cv.className = "hdeco"; cv.style.cssText = "position:absolute;right:max(.6em,3vw);bottom:max(2.2em,4vh);width:min(22vw,170px);height:min(30vh,230px);z-index:1;opacity:.85;pointer-events:none"; lk.appendChild(cv); els.push(cv); mountTree(cv, h); }
+    else { const e = document.createElement("div"); e.className = "hdeco"; e.style.cssText = "position:absolute;right:1em;bottom:1em;font-size:3.2em;z-index:1;animation:hbob 3s ease-in-out infinite"; e.textContent = D.corner?.[0] || ""; lk.appendChild(e); els.push(e); } }
   const inp = document.querySelector("#input");
   if (inp && D.ph) { inp.dataset.hold = inp.dataset.hold ?? inp.placeholder; inp.placeholder = D.ph(now); }
   const st = document.createElement("style"); st.id = "vg-hdecor"; st.textContent = css.join("\n"); document.head.appendChild(st);
   document.body.classList.add("hol-" + h.id);
   DEC = { els, id: h.id, words: D.words };
 }
-let DEC = null;
+let DEC = null, API = null, TREES = [];
+const Q = new URL(import.meta.url).search;
+async function mountTree(cv, h) { try { const M = await import("./tree.js" + Q); if (!cv.isConnected) return; TREES.push(new M.Tree3D(cv, { seed: h.year, letters: (API?.S?.wishes || []).filter((w) => w.when && new Date(w.when).getFullYear() === h.year + 1).length })); } catch (e) { console.warn("tree", e); } }
 export function removeDecor() {
+  TREES.forEach((t) => t.stop()); TREES = [];
   document.querySelector("#vg-hdecor")?.remove();
   document.querySelectorAll(".hdeco").forEach((e) => e.remove());
   [...document.body.classList].filter((c) => c.startsWith("hol-")).forEach((c) => document.body.classList.remove(c));
@@ -555,6 +568,7 @@ export function greetCard(h, now, api, { preview = false } = {}) {
 // ---------- запуск ----------
 // api: { S, save, toast, busy() — идёт звонок, now() — текущее время (для проверки) }
 export function startHolidays(api) {
+  API = api;
   const S = api.S, now = () => (api.now ? api.now() : new Date());
   let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false, pending = null, nextGuest = 0, lastTap = 0;
   const soundOn = () => S.holSound !== false && !api.busy?.();
@@ -642,6 +656,7 @@ export function startHolidays(api) {
       setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; removeDecor(); const c = holidaysOn(now())[0]; if (c && ov && S.holDecor !== false) applyDecor(c, ov.pal, now()); }, 14000);
     },
     current: () => holidaysOn(now())[0] || null,
+    celebrate() { ov?.celebrate(); },
     onText(t) { const re = decorWords(); if (ov && re && re.test(t || "")) { ov.celebrate(); if (S.holSound !== false && AC?.state === "running") playSound(holidaysOn(now())[0]?.snd || "chime"); } }, // слово-праздник в сообщении
   };
 }

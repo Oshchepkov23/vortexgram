@@ -13,7 +13,7 @@ import datetime, json, re, shutil, sys
 from pathlib import Path
 
 R = Path(__file__).resolve().parent.parent
-FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js", "relax.js", "voicelab.js", "voicedsp.js", "mesh.js", "qrscan.js", "holidays.js"]
+FILES = ["index.html", "app.js", "voice.js", "voice-worklet.js", "video-fx.js", "privacy.js", "themes.js", "relax.js", "voicelab.js", "voicedsp.js", "mesh.js", "qrscan.js", "holidays.js", "tree.js", "wish.js", "fonts/lora-italic.woff", "fonts/OFL-Lora.txt"]
 VJ = R / "versions.json"
 
 
@@ -46,6 +46,10 @@ def snapshot(ver):
         shutil.rmtree(dst)
     dst.mkdir(parents=True)
     for f in FILES:
+        (dst / f).parent.mkdir(parents=True, exist_ok=True)
+        if f.endswith((".woff", ".woff2", ".png")):  # двоичные — просто копия
+            shutil.copy(R / f, dst / f)
+            continue
         t = (R / f).read_text(encoding="utf-8")
         if f == "index.html":
             t = t.replace("<head>", '<head>\n<meta name="vg-root" content="../../">', 1)
