@@ -257,6 +257,29 @@ try {
 } catch { /* */ }
 export const mediaPlaying = () => { for (const m of MEDIA) { if (!m.isConnected && m.paused) { MEDIA.delete(m); continue; } if (!m.paused && !m.muted && m.volume > 0) return true; } return false; };
 
+// 🎅 голоса гостей — синтез прямо в приложении (тот же звук, что и музыка), без «читалки» системы
+function vowel(t, f0, dur, pan, F, vol, glide = 0.85) { // гласный звук: голосовые связки (пила) + резонансы рта (форманты)
+  const o = AC.createOscillator(); o.type = "sawtooth"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * glide, t + dur);
+  const vib = AC.createOscillator(), vg = AC.createGain(); vib.frequency.value = 5.5; vg.gain.value = f0 * 0.025; vib.connect(vg).connect(o.frequency);
+  const env = AC.createGain(); env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(vol, t + 0.05); env.gain.setValueAtTime(vol, t + dur * 0.55); env.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+  const mix = AC.createGain(), pn = AC.createStereoPanner ? AC.createStereoPanner() : null; if (pn) pn.pan.value = pan;
+  for (const [f, q, g] of F) { const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q; const gg = AC.createGain(); gg.gain.value = g; o.connect(bp).connect(gg).connect(mix); }
+  mix.connect(env); (pn ? env.connect(pn) : env).connect(bus().in);
+  // придых «х» перед гласным
+  const n = AC.createBufferSource(); n.buffer = white(0.09); const nb = AC.createBiquadFilter(); nb.type = "bandpass"; nb.frequency.value = 1300; nb.Q.value = 0.8; const ng = AC.createGain(); ng.gain.value = vol * 0.6; n.connect(nb).connect(ng); (pn ? ng.connect(pn) : ng.connect(bus().in)); n.start(Math.max(AC.currentTime, t - 0.06));
+  o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+}
+const O_FORM = [[480, 7, 1.6], [820, 9, 0.8], [2600, 12, 0.12]], A_FORM = [[760, 7, 1.4], [1250, 9, 0.8], [2700, 12, 0.12]], U_FORM = [[330, 8, 1.6], [700, 10, 0.5]];
+export function voiceFx(kind, dir = 1) {
+  if (!ac()) return; const t = AC.currentTime + 0.12, pan = -0.6 * dir;
+  if (kind === "santa") { // Хо-хо-хо! — низкий добрый смех, сани едут слева направо (или наоборот)
+    [0, 0.42, 0.84].forEach((d, i) => vowel(t + d, 118 - i * 9, 0.34, pan + dir * i * 0.35, O_FORM, 0.55));
+    for (let i = 0; i < 40; i++) { const tt = t + i * 0.14 + Math.random() * 0.05, f = 4800 + Math.random() * 2600, o = AC.createOscillator(), g = AC.createGain(), pn = AC.createStereoPanner ? AC.createStereoPanner() : null;
+      o.frequency.value = f; g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.03, tt + 0.005); g.gain.exponentialRampToValueAtTime(0.0003, tt + 0.2); if (pn) pn.pan.value = Math.max(-1, Math.min(1, -dir + (2 * dir * i) / 40));
+      o.connect(g); (pn ? g.connect(pn) : g).connect(bus().in); o.start(tt); o.stop(tt + 0.25); } // бубенцы саней по всему пролёту
+  } else if (kind === "laugh") { [0, 0.2, 0.4, 0.6].forEach((d, i) => vowel(t + d, 210 - i * 12, 0.16, pan, A_FORM, 0.4, 0.92)); }
+  else if (kind === "ghost") { vowel(t, 260, 1.8, pan, U_FORM, 0.5, 1.6); vowel(t + 1.9, 180, 0.35, -pan, U_FORM, 0.6, 0.7); }
+}
 export function say(text) { // «Хо-хо-хо!» — голосом устройства
   try { const u = new SpeechSynthesisUtterance(text); u.lang = "ru-RU"; u.pitch = 0.3; u.rate = 0.85; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* */ }
 }
@@ -283,14 +306,14 @@ const FXDEF = {
   fireworks: { n: 0, fireworks: true },
 };
 const VISITORS = { // кто пролетает в какой праздник и что говорит
-  christmas: { seq: ["🦌", "🦌", "🦌", "🛷"], say: "Хо-хо-хо! С Рождеством!", trail: "✨", faceLeft: true },
-  christmas7: { seq: ["🦌", "🦌", "🦌", "🛷"], say: "Хо-хо-хо!", trail: "✨", faceLeft: true },
-  newyear: { seq: ["🦌", "🦌", "🛷", "🎅"], say: "Хо-хо-хо! С Новым годом!", trail: "❄️", faceLeft: true },
+  christmas: { seq: ["🦌", "🦌", "🦌", "🛷"], fx: "santa", say: "С Рождеством!", trail: "✨", faceLeft: true },
+  christmas7: { seq: ["🦌", "🦌", "🦌", "🛷"], fx: "santa", trail: "✨", faceLeft: true },
+  newyear: { seq: ["🦌", "🦌", "🛷", "🎅"], fx: "santa", say: "С Новым годом!", trail: "❄️", faceLeft: true },
   lunar: { seq: ["🐉", "🧧", "🏮"], trail: "✨", faceLeft: true },
   valentine: { seq: ["💘"], trail: "💗", y: 0.3 },
   women: { seq: ["💐"], trail: "🌸", y: 0.3 },
   patrick: { seq: ["🌈", "🍀"], trail: "🪙", y: 0.12 },
-  fools: { seq: ["🤡", "🎈", "🎈"], say: "Ха-ха-ха!", trail: "🎉" },
+  fools: { seq: ["🤡", "🎈", "🎈"], fx: "laugh", trail: "🎉" },
   easter: { seq: ["🐰"], hop: true, trail: "🌸", faceLeft: true },
   easterO: { seq: ["🐰"], hop: true, trail: "🌸", faceLeft: true },
   earth: { seq: ["🦋", "🦋"], trail: "🌱", y: 0.35 },
@@ -298,7 +321,7 @@ const VISITORS = { // кто пролетает в какой праздник �
   adha: { seq: ["🌙"], trail: "⭐", y: 0.1 },
   ukraine: { seq: ["🕊️"], trail: "💛", y: 0.2 },
   defenders: { seq: ["🕊️"], trail: "💙", y: 0.2 },
-  halloween: { seq: ["🧙", "🧹"], say: "У-у-у! Бу!", trail: "🦇", faceLeft: true },
+  halloween: { seq: ["🧙", "🧹"], fx: "ghost", trail: "🦇", faceLeft: true },
   muertos: { seq: ["💀", "🎸"], trail: "🌼" },
   diwali: { seq: ["🪔", "✨"], trail: "💫", y: 0.25 },
   hanukkah: { seq: ["🕎"], trail: "✨", y: 0.2 },
@@ -567,6 +590,7 @@ export function greetCard(h, now, api, { preview = false } = {}) {
 
 // ---------- запуск ----------
 // api: { S, save, toast, busy() — идёт звонок, now() — текущее время (для проверки) }
+let speechPrimed = false;
 export function startHolidays(api) {
   API = api;
   const S = api.S, now = () => (api.now ? api.now() : new Date());
@@ -593,7 +617,7 @@ export function startHolidays(api) {
   const startMusic = () => {};
   // iPhone/iPad и браузеры дают звук только после первого касания — музыка начнётся с ним, сама
   addEventListener("pointerdown", (e) => {
-    if (S.holSound !== false) ac();
+    if (S.holSound !== false) { ac(); if (!speechPrimed) { speechPrimed = true; try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } } }
     setTimeout(tick, 80); // звук разблокирован — фон праздника начинает играть
     const n = performance.now(); if (ov && S.holTaps !== false && n - lastTap > 250 && !e.target.closest?.("input,textarea,select,.modal,#vg-hcard")) { lastTap = n; ov.tap(e.clientX, e.clientY); }
   }, { passive: true, capture: true });
@@ -627,7 +651,7 @@ export function startHolidays(api) {
     bgSync(h);
     if (ov && h && !ov.paused && !document.hidden && performance.now() > nextGuest) { // гость праздника
       const V = ov.visit(); nextGuest = performance.now() + 45000 + Math.random() * 45000;
-      if (V?.say && soundOn() && unlocked() && S.holVoice !== false) setTimeout(() => say(V.say), 1200);
+      if (V && soundOn() && unlocked() && S.holVoice !== false) { const dir = ov.guest?.dir || 1; if (V.fx) setTimeout(() => voiceFx(V.fx, dir), 700); if (V.say) setTimeout(() => say(V.say), 2300); }
     }
     if (h) countdown(h); else { chip?.remove(); chip = null; }
     // полночь Нового года: большой салют с цифрами года
@@ -651,7 +675,7 @@ export function startHolidays(api) {
       applyDecor(h, p.pal, now());
       if (h.fx === "fireworks") { p.yearText(String(y + 1)); for (let i = 0; i < 4; i++) setTimeout(() => p.firework(innerWidth * (0.2 + Math.random() * 0.6), innerHeight * 0.25, true), i * 500); }
       greetCard(h, now(), api, { preview: true }); if (S.holSound !== false) { playSound(h.snd, y); if (S.holMusic !== false) playMusic(h.id, y); }
-      setTimeout(() => { const V = p.visit(); if (V?.say && S.holSound !== false && S.holVoice !== false) setTimeout(() => say(V.say), 1200); }, 1500);
+      setTimeout(() => { const V = p.visit(); if (V && S.holSound !== false && S.holVoice !== false) { if (V.fx) setTimeout(() => voiceFx(V.fx, p.guest?.dir || 1), 700); if (V.say) setTimeout(() => say(V.say), 2300); } }, 1500);
       const onTap = (e) => p.tap(e.clientX, e.clientY); addEventListener("pointerdown", onTap, { passive: true });
       setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; removeDecor(); const c = holidaysOn(now())[0]; if (c && ov && S.holDecor !== false) applyDecor(c, ov.pal, now()); }, 14000);
     },
