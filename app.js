@@ -1,11 +1,11 @@
 // VortexGram Web — свой Telegram-клиент для iPad, телефона и любого браузера.
-import * as V from "./voice.js?v=5.50.1";
-import * as P from "./privacy.js?v=5.50.1";
-import { THEMES, applyTheme } from "./themes.js?v=5.50.1";
+import * as V from "./voice.js?v=5.50.2";
+import * as P from "./privacy.js?v=5.50.2";
+import { THEMES, applyTheme } from "./themes.js?v=5.50.2";
 
-const TG_URL = "./vendor/telegram.js?v=5.50.1";
+const TG_URL = "./vendor/telegram.js?v=5.50.2";
 // ---------- версии и каналы обновлений ----------
-const APP_VERSION = "5.50.1";
+const APP_VERSION = "5.50.2";
 // корень сайта: у копий для ПК (releases/<версия>/) он на две папки выше
 const ROOT = new URL(document.querySelector('meta[name="vg-root"]')?.content || "./", location.href).href;
 const CHANNEL = /VortexGramDesktop/.test(navigator.userAgent) ? "desktop" : "mobile"; // ПК/ноутбук (программа) или планшет/телефон
@@ -866,7 +866,7 @@ async function boot() {
   isBot = !!me.bot;
   setTimeout(() => outLoad().then(outFlush).catch(() => {}), 3000);
   if (S.testEnv) { const tb = document.createElement("div"); tb.id = "testpill"; tb.textContent = "🧪 ТЕСТ-СЕРВЕР"; tb.onclick = devDialog; document.body.append(tb); }
-  setTimeout(() => import("./mesh.js?v=5.50.1").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
+  setTimeout(() => import("./mesh.js?v=5.50.2").catch(() => {}), 9000); // заранее кладу «Рядом» в кэш — чтобы открылось и без интернета
   if (S.keyFresh) { delete S.keyFresh; save(); setTimeout(async () => { if (await modal("🔑 Новый ключ", "Вход по резервному ключу выполнен. Сделать свежий ключ (на всякий случай — старый мог где-то остаться)?", [["Позже", false], ["Сделать", true]])) backupKeyDialog(); }, 2500); }
   { // учёт аккаунтов (свой, ещё один, боты)
     const id = String(me.id), first = !S.accounts.length;
@@ -1980,7 +1980,7 @@ function camErr(e) {
 async function fxCamera(raw) {
   // камера → ИИ прячет фон → в звонок уходит уже обработанное видео
   try {
-    VFXmod = VFXmod || await import("./video-fx.js?v=5.50.1");
+    VFXmod = VFXmod || await import("./video-fx.js?v=5.50.2");
     const vf = new VFXmod.VideoFX({ bg: S.videoBg, effect: S.videoFx, mask: S.videoMask });
     const out = await vf.start(new MediaStream(raw.getVideoTracks()));
     const tr = out.getVideoTracks()[0], stop = tr.stop.bind(tr);
@@ -2009,7 +2009,7 @@ async function fxMicStream(constraints) {
   FX.direct = false;
   try {
     const ctx = FX.ctx || (FX.ctx = new AudioContext({ sampleRate: 48000 }));
-    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.50.1");
+    if (!FX.ready) FX.ready = ctx.audioWorklet.addModule("voice-worklet.js?v=5.50.2");
     await FX.ready; await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(raw), node = new AudioWorkletNode(ctx, "voice-fx"), dst = ctx.createMediaStreamDestination();
     node.port.postMessage(voiceParams(FX.voice)); src.connect(node).connect(dst);
@@ -2018,7 +2018,7 @@ async function fxMicStream(constraints) {
     return new MediaStream([...dst.stream.getAudioTracks(), ...vids]);
   } catch (e) { console.warn("fx", e); toast("Смена голоса недоступна в этом браузере — идёт обычный голос"); return raw; }
 }
-async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.50.1"); return VC; }
+async function loadVC() { if (!VC) VC = await import("./vendor/calls.js?v=5.50.2"); return VC; }
 function pickVoiceDialog(cur) {
   const names = ["Мой голос (без эффекта)", ...Object.keys(V.PRESETS).filter((n) => n !== "Мой голос (без эффекта)"), ...Object.keys(S.userVoices).map((n) => "★ " + n), "⚙ Свои настройки"];
   const d = document.createElement("div"); const sel = document.createElement("select");
@@ -2236,7 +2236,7 @@ async function toggleCallMic() {
 }
 async function pickVideoFx(tgt) {
   const target = () => (tgt && typeof tgt.set === "function" ? tgt : FX?.vfx); // кружок передаёт свой обработчик; в звонке — FX.vfx
-  VFXmod = VFXmod || await import("./video-fx.js?v=5.50.1");
+  VFXmod = VFXmod || await import("./video-fx.js?v=5.50.2");
   const d = document.createElement("div");
   const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("");
   d.innerHTML = `<b>Фон</b><div class="hint">ИИ отделяет тебя от комнаты прямо на устройстве — по видео не понять, где ты.</div>
@@ -2876,7 +2876,8 @@ const aiGuess = (k) => { // ключ уходит только тому серв
   return [];
 };
 async function aiPickModel(id, key) {
-  const p = AIP[id], M = (S.aiModels ||= {}); if (S.aiModelUser) return S.aiModelUser; if (M[id]) return M[id];
+  const p = AIP[id], M = (S.aiModels ||= {}); const okName = (m) => typeof m === "string" && /^[A-Za-z0-9][\w.\-\/:]{1,120}$/.test(m);
+  if (S.aiModelUser && okName(S.aiModelUser)) return S.aiModelUser; if (M[id] && okName(M[id])) return M[id]; delete M[id];
   const take = (list) => { if (p.def && list.includes(p.def)) return p.def; for (const re of p.pref || []) { const m = list.filter((x) => re.test(x) && !/vision|audio|realtime|tts|embed|image|search|transcribe|instruct-0|guard|whisper|moderation|preview-0/.test(x)).sort().reverse()[0]; if (m) return m; } return list[0]; };
   let m = p.def || null;
   try {
@@ -2885,7 +2886,8 @@ async function aiPickModel(id, key) {
     else if (!p.nolist) { const base = (id === "custom" || id === "local") && S.aiBase ? S.aiBase : p.base; const r = await fetch(base.replace(/\/$/, "") + "/models", { headers: { Authorization: "Bearer " + key } }); if (r.ok) { const j = await r.json(); const l = (j.data || j.models || []).map((x) => x.id || x.name).filter(Boolean); m = (id === "openrouter" ? m : take(l)) || m || l[0]; } }
   } catch { /* список не получили — беру модель по умолчанию */ }
   if (!m && p.kind === "anthropic") m = S.aiModel || "claude-haiku-5-5";
-  if (m) M[id] = m; return m;
+  if (p.kind === "gemini" && !okName(m)) m = "gemini-2.5-flash";
+  if (m && okName(m)) M[id] = m; return okName(m) ? m : null;
 }
 async function aiCall(id, key, system, text) {
   const p = AIP[id], model = await aiPickModel(id, key); if (!model && id !== "custom") throw new Error("нет доступных моделей");
@@ -2897,7 +2899,9 @@ async function aiCall(id, key, system, text) {
   if (p.kind === "gemini") {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system || " " }] }, contents: [{ role: "user", parts: [{ text }] }], generationConfig: { maxOutputTokens: 1200 } }) });
-    const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error?.message || r.status), { status: r.status }); return (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("");
+    const j = await r.json();
+    if (!r.ok && /model/i.test(j.error?.message || "") && !S.__gemTry) { S.__gemTry = 1; try { for (const alt of ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]) { if (alt === model) continue; (S.aiModels ||= {}).gemini = alt; try { const out = await aiCall(id, key, system, text); return out; } catch { /* следующая */ } } } finally { delete S.__gemTry; } delete S.aiModels.gemini; }
+    if (!r.ok) throw Object.assign(new Error((j.error?.message || r.status) + ` (модель: ${model})`), { status: r.status }); return (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || "").join("");
   }
   const base = ((id === "custom" || id === "local") && S.aiBase ? S.aiBase : p.base || "").replace(/\/$/, ""); if (!base) throw new Error("впиши адрес сервиса в настройках");
   const send = async (tok) => { const body = { model: model || "default", messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: text }] }; body[tok] = 1200;
@@ -3081,12 +3085,12 @@ function settingsDialog() {
   if (CHANNEL === "desktop") d.append(pcSettingsBlock());
   const aiBox = document.createElement("div"); aiBox.className = "field";
   aiBox.innerHTML = `<b>🤖 Ключ ИИ</b><div class="hint">Вставь ключ любого ИИ — остальное приложение сделает само.</div>
-    <input id="aik" type="password" placeholder="${S.aiKey ? "ключ сохранён ✅ — вставь новый, чтобы заменить" : "вставь ключ сюда"}" autocomplete="off">
+    <input id="aik" type="text" name="vg-ai-key" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" style="-webkit-text-security:disc" placeholder="${S.aiKey ? "ключ сохранён ✅ — вставь новый, чтобы заменить" : "вставь ключ сюда"}" autocomplete="off">
     <div class="hint" id="aist" style="margin-top:.3em">${S.aiKey && S.aiOk ? "✅ " + esc(AIP[S.aiOk]?.name || S.aiOk) : ""}</div>
     <details style="margin-top:.3em"><summary class="hint">Дополнительно</summary>
     <div style="margin-top:.4em">Сервис: <select id="aip"><option value="auto">Узнать по ключу (авто)</option>${Object.entries(AIP).map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`).join("")}</select></div>
     <input id="aib" placeholder="Адрес сервиса: https://…/v1" style="margin-top:.4em;display:none" autocomplete="off" value="${esc(S.aiBase || "")}">
-    <input id="aim" placeholder="Модель — пусто: выберу сам" style="margin-top:.4em" autocomplete="off" value="${esc(S.aiModelUser || "")}">
+    <input id="aim" name="vg-ai-model" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" placeholder="Модель — пусто: выберу сам" style="margin-top:.4em" autocomplete="off" value="${esc(S.aiModelUser || "")}">
     <button id="aitest" style="margin-top:.4em">🧪 Проверить ещё раз</button></details>`;
   d.append(aiBox);
   const acc = document.createElement("div"); acc.className = "field";
@@ -3611,7 +3615,7 @@ async function spyStart(L) {
     // просим камеру саму подстраивать выдержку под темноту (если умеет)
     try { await st.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }, { whiteBalanceMode: "continuous" }] }); } catch {}
     const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = st; await v.play();
-    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.50.1"));
+    const M = VFXmod || (VFXmod = await import("./video-fx.js?v=5.50.2"));
     const fd = await M.loadFace();
     const cv = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }), cx = cv.getContext("2d", { willReadFrequently: true });
     me2.st = st; let lastTs = 0, seen = 0, hits = 0;
@@ -4133,7 +4137,7 @@ async function applyUpdate(ver) {
 }
 // первый запуск после обновления: «установка завершена» и что нового
 async function afterUpdate() {
-  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.50.1" : ""));
+  const from = S.updFrom || (S.seenVer && S.seenVer !== APP_VERSION ? S.seenVer : (!S.seenVer && CHANNEL === "desktop" && S.deskSizeV ? "5.50.2" : ""));
   if (!from || from === APP_VERSION) { if (S.seenVer !== APP_VERSION) { S.seenVer = APP_VERSION; save(); } return; }
   S.updFrom = ""; S.seenVer = APP_VERSION; save();
   const ui = updScreen(`✅ VortexGram ${APP_VERSION}`);
@@ -4201,7 +4205,7 @@ let VLmod = null;
 let MESHmod = null;
 async function meshOpen(onClose) {
   try { await loadTG(); } catch { /* QR тогда только кодом */ }
-  MESHmod = MESHmod || await import("./mesh.js?v=5.50.1");
+  MESHmod = MESHmod || await import("./mesh.js?v=5.50.2");
   return MESHmod.openMesh({
     toast, info, modal, myName: me ? [me.firstName, me.lastName].filter(Boolean).join(" ") : "",
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4218,7 +4222,7 @@ async function offlineGate(reason) {
   location.reload();
 }
 async function voiceLab() {
-  VLmod = VLmod || await import("./voicelab.js?v=5.50.1");
+  VLmod = VLmod || await import("./voicelab.js?v=5.50.2");
   VLmod.openVoiceLab({
     toast, prepMic: async () => { try { callAudioPrep(); } catch { /* */ } },
     ask: (title, label, value = "") => ask(title, label, { value }),
@@ -4230,7 +4234,7 @@ async function voiceLab() {
 // ================= 🧘 Расслабиться (планшеты и телефоны) =================
 let RX = null, RXmod = null;
 async function relaxDialog() {
-  RXmod = RXmod || await import("./relax.js?v=5.50.1");
+  RXmod = RXmod || await import("./relax.js?v=5.50.2");
   RX = RX || new RXmod.Relax();
   const M = RXmod.MODES;
   document.getElementById("relax")?.remove();
