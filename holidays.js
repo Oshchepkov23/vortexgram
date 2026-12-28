@@ -604,7 +604,7 @@ let DEC = null, API = null, TREES = [];
 const Q = new URL(import.meta.url).search;
 /* звуки живой ёлки */
 function treeSound(kind, v) {
-  const S = API?.S || {}; if (S.holSound === false || S.holMuted || !ac()) return; const t = AC.currentTime;
+  const S = API?.S || {}; if (S.holSound === false || S.holMuted || API?.busy?.() || mediaPlaying() || !ac()) return; const t = AC.currentTime;
   try {
     if (kind === "ball") { const f = 1500 - (v || 0.5) * 800; [1, 2.76, 5.4].forEach((k, i) => tone(f * k, t, 1.6 - i * 0.4, i ? "sine" : "triangle", 0.09 / (i + 1))); }
     else if (kind === "star") [1, 1.25, 1.5, 2, 2.5, 3].forEach((k, i) => { tone(880 * k, t + i * 0.07, 1.4, "triangle", 0.06); tone(880 * k * 2.76, t + i * 0.07, 0.6, "sine", 0.015); });
@@ -653,7 +653,7 @@ export function startHolidays(api) {
   API = api;
   const S = api.S, now = () => (api.now ? api.now() : new Date());
   let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false, pending = null, nextGuest = 0, lastTap = 0;
-  const soundOn = () => S.holSound !== false && !api.busy?.();
+  const soundOn = () => S.holSound !== false && !api.busy?.() && !mediaPlaying(); /* слушаешь голосовое или записываешь — праздничные звуки молчат */
   const unlocked = () => AC && AC.state === "running";
   let bg = null;
   const vol = () => Math.max(0.05, Math.min(1, S.holVol ?? 0.4));
@@ -703,7 +703,7 @@ export function startHolidays(api) {
         nextGuest = performance.now() + 5000;
       }
     }
-    if (ov) ov.paused = !!api.busy?.();
+    if (ov) ov.paused = !!(api.inCall ? api.inCall() : false); /* всё движется всегда; замирает только во время звонка */
     if (ov && h && S.holDecor !== false) keepDecor(h, ov.pal, n);
     if (api.busy?.() && musicPlaying()) stopMusic(); // начался звонок — музыка замолкает
     bgSync(h);
