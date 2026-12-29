@@ -10,6 +10,7 @@ export const BACKGROUNDS = {
   neon: "🌃 Неоновый город",
   sunset: "🌅 Закат",
   matrix: "💚 Матрица",
+  fogpark: "🌫 Туманный парк (ночь, фонари)",
   black: "⬛ Чёрный",
   none: "⚠️ Без защиты (видно комнату)",
 };
@@ -24,8 +25,9 @@ export const EFFECTS = {
   vapor: "🌸 Вейпорвейв",
   shape: "🫥 Фигура скрыта (телосложение не узнать)",
   ghost: "👻 Силуэт-призрак (контур сглажен)",
+  hood: "🧥 Тень в капюшоне (лица не видно)",
 };
-const BODY = new Set(["shape", "ghost"]); // эффекты, которые прячут всю фигуру
+const BODY = new Set(["shape", "ghost", "hood"]); // эффекты, которые прячут всю фигуру
 
 export const MASKS = {
   none: "Без маски",
@@ -100,7 +102,7 @@ export class VideoFX {
     this.seg = null; this.ready = false; this.failed = false;
     this.t0 = performance.now(); this.lastTs = -1; this.personSeen = 0;
   }
-  set(bg, effect, mask) { if (bg) this.bg = bg; if (effect) this.effect = effect; if (mask) this.mask = mask; if (this.mask !== "none") this.loadFaceOnce(); }
+  set(bg, effect, mask) { if (bg) this.bg = bg; if (effect) this.effect = effect; if (mask) this.mask = mask; if (this.mask !== "none" || this.effect === "hood") this.loadFaceOnce(); }
   loadFaceOnce() { if (!this.fdP) this.fdP = loadFace().then((f) => { this.fd = f; }).catch((e) => console.warn("face", e)); }
 
   async start(raw) {
@@ -124,7 +126,7 @@ export class VideoFX {
     this.person = Object.assign(document.createElement("canvas"), { width: W, height: H }); this.p = this.person.getContext("2d");
     this.stars = Array.from({ length: 140 }, () => [Math.random(), Math.random(), Math.random() * 1.6 + 0.3, Math.random() * 6]);
     this.drops = Array.from({ length: Math.ceil(W / 16) }, () => Math.random() * H);
-    if (this.mask !== "none") this.loadFaceOnce();
+    if (this.mask !== "none" || this.effect === "hood") this.loadFaceOnce();
     loadSegmenter().then((s) => { this.seg = s; this.ready = true; }).catch((e) => { console.warn("segmenter", e); this.failed = true; });
     this.stream = this.out.captureStream(this.fps);
     this.timer = setInterval(() => this.frame(), 1000 / this.fps);
@@ -235,6 +237,14 @@ export class VideoFX {
         this.drops.forEach((y, i) => { for (let k = 0; k < 12; k++) { o.globalAlpha = 1 - k / 12; o.fillText(String.fromCharCode(0x30a0 + ((i * 13 + k * 7 + Math.floor(t * 8)) % 90)), i * 16, (y - k * 16 + H) % H); } this.drops[i] = (y + 4 + (i % 5)) % H; });
         o.globalAlpha = 1; break;
       }
+      case "fogpark": {
+        if (!this.parkC || this.parkC.width !== W) this.parkC = fogPark(W, H);
+        o.drawImage(this.parkC, 0, 0);
+        o.globalCompositeOperation = "screen"; // плывущий туман
+        for (let i = 0; i < 3; i++) { const x = ((t * (8 + i * 5) + i * W * 0.4) % (W * 1.6)) - W * 0.3, y = H * (0.55 + i * 0.12), g = o.createRadialGradient(x, y, 0, x, y, W * 0.45);
+          g.addColorStop(0, "rgba(150,165,160,0.22)"); g.addColorStop(1, "rgba(150,165,160,0)"); o.fillStyle = g; o.fillRect(0, 0, W, H); }
+        o.globalCompositeOperation = "source-over"; break;
+      }
       case "black": o.fillStyle = "#000"; o.fillRect(0, 0, W, H); break;
       case "none": o.drawImage(this.video, 0, 0, W, H); break;
       default: heavyBlur(2); this.grain(0.04); // blur
@@ -263,7 +273,7 @@ export class VideoFX {
 
   // ---------- лицо: где глаза, нос, рот (для масок) ----------
   trackFace() {
-    if (!this.fd || this.mask === "none") return;
+    if (!this.fd || (this.mask === "none" && this.effect !== "hood")) return;
     this.ff = (this.ff || 0) + 1; if (this.ff % 2) return; // через кадр — хватает, движение сглаживаю
     let ts = performance.now(); if (ts <= this.lastTs) ts = this.lastTs + 1; this.lastTs = ts;
     let r; try { r = this.fd.detectForVideo(this.small, ts); } catch { return; }
@@ -393,6 +403,7 @@ export class VideoFX {
       o.fillText("🫥", cx, y + chh * 0.42 + Math.sin(t * 1.5) * H * 0.008);
       o.restore(); this.grain(0.05); return;
     }
+    if (this.effect === "hood") { this.drawHood(t); return; }
     // призрак: раздутый мягкий силуэт, залитый переливом цвета — ни лица, ни одежды, ни контура тела
     const p = this.p; p.globalCompositeOperation = "source-over"; p.clearRect(0, 0, W, H);
     const g = p.createLinearGradient(0, 0, W, H), hu = (t * 25) % 360;
@@ -401,6 +412,38 @@ export class VideoFX {
     p.globalCompositeOperation = "destination-in"; p.imageSmoothingEnabled = true; p.drawImage(this.blobC, 0, 0, W, H);
     p.globalCompositeOperation = "source-over";
     o.save(); o.shadowColor = `hsl(${hu} 100% 70%)`; o.shadowBlur = 30; o.drawImage(this.person, 0, 0); o.restore();
+  }
+
+  /* 🧥 тень в капюшоне: тёмное пальто с капюшоном вместо фигуры, вместо лица — темнота; по краю — свет тумана */
+  drawHood(t) {
+    const { o, W, H } = this, p = this.p, b = this.bodyBox; if (!b) return;
+    // голова: по лицу (если нашлось), иначе — верх фигуры
+    const f = this.face; let hx, hy, hw;
+    if (f) { hx = f.x + f.w / 2; hy = f.y + f.h * 0.45; hw = f.w; } else { hx = (b.x + b.w / 2) * W; hw = Math.min(b.w * W * 0.42, W * 0.22); hy = b.y * H + hw * 0.75; }
+    const sm = this.hd || (this.hd = { x: hx, y: hy, w: hw }), k = 0.3; sm.x += (hx - sm.x) * k; sm.y += (hy - sm.y) * k; sm.w += (hw - sm.w) * k; hx = sm.x; hy = sm.y; hw = sm.w;
+    // 1) пальто: раздутая фигура, почти чёрная, со слабыми складками ткани из самого кадра
+    p.globalCompositeOperation = "source-over"; p.clearRect(0, 0, W, H);
+    p.filter = "grayscale(1) contrast(1.4) brightness(0.32) blur(2px)"; p.drawImage(this.video, 0, 0, W, H); p.filter = "none";
+    p.globalCompositeOperation = "multiply"; p.fillStyle = "#3a3d40"; p.fillRect(0, 0, W, H);
+    if (p.filter === undefined || p.filter === "none" && !this.fOK) { this.fOK = p.filter !== undefined; p.fillStyle = "#5a5a5a"; p.fillRect(0, 0, W, H); } /* старый iPad без фильтров — ещё темнее */
+    p.globalCompositeOperation = "destination-in"; p.imageSmoothingEnabled = true; p.drawImage(this.blobC, 0, 0, W, H);
+    // 2) капюшон над головой — шире и выше головы, мягкая складка
+    p.globalCompositeOperation = "source-over";
+    const w2 = hw * 0.82, top = hy - hw * 1.02, sx = Math.max(hw * 1.25, b.w * W * 0.48), sy = hy + hw * 1.55, hood = new Path2D();
+    hood.moveTo(hx - sx, sy); hood.bezierCurveTo(hx - sx * 0.8, hy + hw * 0.75, hx - w2 * 1.1, hy + hw * 0.45, hx - w2 * 1.02, hy - hw * 0.1); // плечо → бок капюшона
+    hood.bezierCurveTo(hx - w2 * 0.98, top + hw * 0.25, hx - w2 * 0.45, top, hx + w2 * 0.05, top + hw * 0.02); // макушка, чуть смещённый «клюв»
+    hood.bezierCurveTo(hx + w2 * 0.55, top + hw * 0.02, hx + w2 * 1.0, top + hw * 0.3, hx + w2 * 1.02, hy - hw * 0.1);
+    hood.bezierCurveTo(hx + w2 * 1.1, hy + hw * 0.45, hx + sx * 0.8, hy + hw * 0.75, hx + sx, sy); hood.lineTo(hx + sx, sy + hw); hood.lineTo(hx - sx, sy + hw); hood.closePath();
+    const hg = p.createLinearGradient(hx - w2, top, hx + w2, sy); hg.addColorStop(0, "#202225"); hg.addColorStop(0.45, "#0f1011"); hg.addColorStop(1, "#070707");
+    p.fillStyle = hg; p.fill(hood);
+    p.strokeStyle = "rgba(255,255,255,0.045)"; p.lineWidth = hw * 0.035; p.beginPath(); p.moveTo(hx - w2 * 0.1, top + hw * 0.12); p.quadraticCurveTo(hx - w2 * 0.6, hy - hw * 0.35, hx - w2 * 0.72, hy + hw * 0.55); p.stroke(); /* складка ткани */
+    // 3) вместо лица — пустота: чёрный овал с мягкой тенью по краю
+    const fg = p.createRadialGradient(hx, hy + hw * 0.08, hw * 0.1, hx, hy + hw * 0.08, hw * 0.72); fg.addColorStop(0, "#000"); fg.addColorStop(0.75, "#020202"); fg.addColorStop(1, "rgba(10,10,10,0)");
+    p.fillStyle = fg; p.beginPath(); p.ellipse(hx, hy + hw * 0.12, hw * 0.55, hw * 0.74, 0, 0, 7); p.fill();
+    // 4) свет тумана по контуру — как на обложке
+    o.save(); o.shadowColor = "rgba(190,205,200,0.55)"; o.shadowBlur = Math.max(14, W * 0.025); o.drawImage(this.person, 0, 0); o.restore();
+    o.drawImage(this.person, 0, 0);
+    this.grain(0.04);
   }
 
   frame() {
@@ -435,4 +478,31 @@ export class VideoFX {
     if (this.effect === "holo" && Math.random() < 0.06) { o.globalAlpha = 0.5; o.drawImage(this.person, (Math.random() - 0.5) * 14, 0); o.globalAlpha = 1; }
     this.drawMask(t);
   }
+}
+
+/* фон «Туманный парк»: деревья, фонари, аллея — рисуется один раз */
+function fogPark(W, H) {
+  const c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d");
+  let sd = 7; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  const sky = x.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#9aa6a3"); sky.addColorStop(0.5, "#6c7774"); sky.addColorStop(1, "#2c3330"); x.fillStyle = sky; x.fillRect(0, 0, W, H);
+  // аллея
+  x.fillStyle = "#4a4a40"; x.beginPath(); x.moveTo(W * 0.42, H * 0.55); x.lineTo(W * 0.58, H * 0.55); x.lineTo(W * 0.95, H); x.lineTo(W * 0.05, H); x.fill();
+  x.strokeStyle = "rgba(0,0,0,0.18)"; x.lineWidth = 1; for (let i = 0; i < 26; i++) { const y = H * 0.55 + (H * 0.45) * (i / 26) ** 1.6; x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+  // деревья: дальние светлее (туман), ближние темнее
+  for (const [n, dark, sc] of [[18, 0.45, 0.5], [12, 0.7, 0.8], [7, 0.92, 1.2]]) for (let i = 0; i < n; i++) {
+    const tx = r() * W, side = Math.abs(tx - W / 2) < W * 0.12 ? (tx < W / 2 ? -W * 0.15 : W * 0.15) : 0, bx = tx + side, h = H * (0.5 + r() * 0.5) * sc, w = W * 0.012 * sc;
+    x.strokeStyle = x.fillStyle = `rgba(20,24,22,${dark})`; x.lineCap = "round";
+    const branch = (px, py, len, ang, wd, d) => { if (d > 5 || len < 3) return; const ex = px + Math.cos(ang) * len, ey = py + Math.sin(ang) * len; x.lineWidth = wd; x.beginPath(); x.moveTo(px, py); x.lineTo(ex, ey); x.stroke();
+      branch(ex, ey, len * 0.72, ang - 0.35 - r() * 0.3, wd * 0.65, d + 1); branch(ex, ey, len * 0.72, ang + 0.35 + r() * 0.3, wd * 0.65, d + 1); };
+    branch(bx, H * 0.6 + h * 0.4, h * 0.45, -Math.PI / 2 + (r() - 0.5) * 0.15, w * 2, 0);
+  }
+  // фонари
+  for (const [lx, ly, s] of [[0.32, 0.36, 1], [0.44, 0.47, 0.5], [0.62, 0.48, 0.45]]) {
+    x.fillStyle = "rgba(15,15,15,0.85)"; x.fillRect(W * lx - 2 * s, H * ly, 4 * s, H * (0.9 - ly) * s + 20);
+    const g = x.createRadialGradient(W * lx, H * ly, 0, W * lx, H * ly, W * 0.08 * s); g.addColorStop(0, "rgba(255,220,150,0.95)"); g.addColorStop(0.2, "rgba(255,200,120,0.35)"); g.addColorStop(1, "rgba(255,200,120,0)");
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+  }
+  // общая дымка
+  const fog = x.createLinearGradient(0, H * 0.3, 0, H); fog.addColorStop(0, "rgba(160,170,168,0.35)"); fog.addColorStop(0.5, "rgba(140,150,148,0.18)"); fog.addColorStop(1, "rgba(20,24,22,0.35)"); x.fillStyle = fog; x.fillRect(0, 0, W, H);
+  return c;
 }

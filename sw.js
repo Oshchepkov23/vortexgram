@@ -1,6 +1,6 @@
 // Кэш оболочки приложения, чтобы VortexGram открывался быстро и после обновлений.
-const V = "vg-5.51.2";
-const SHELL = ["./", "index.html", "app.js?v=5.51.2", "voice.js?v=5.51.2", "privacy.js?v=5.51.2", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "vendor/telegram.js?v=5.51.2", "vendor/calls.js?v=5.51.2", "voice-worklet.js?v=5.51.2", "video-fx.js?v=5.51.2", "themes.js?v=5.51.2", "mesh.js?v=5.51.2", "holidays.js?v=5.51.2", "tree.js?v=5.51.2", "wish.js?v=5.51.2", "quill.js?v=5.51.2", "fonts/lora-italic.woff", "fonts/lora-regular.woff", "qrscan.js?v=5.51.2"];
+const V = "vg-5.52.0";
+const SHELL = ["./", "index.html", "app.js?v=5.52.0", "voice.js?v=5.52.0", "privacy.js?v=5.52.0", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "vendor/telegram.js?v=5.52.0", "vendor/calls.js?v=5.52.0", "voice-worklet.js?v=5.52.0", "video-fx.js?v=5.52.0", "themes.js?v=5.52.0", "mesh.js?v=5.52.0", "holidays.js?v=5.52.0", "tree.js?v=5.52.0", "wish.js?v=5.52.0", "quill.js?v=5.52.0", "fonts/lora-italic.woff", "fonts/lora-regular.woff", "qrscan.js?v=5.52.0"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== "vg-badge").map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {
