@@ -325,6 +325,30 @@ export function voiceFx(kind, dir = 1) {
     bells(t, dir);
   } else if (kind === "laugh") { [0, 0.2, 0.4, 0.6].forEach((d, i) => vowel(t + d, 210 - i * 12, 0.16, pan, A_FORM, 0.4, 0.92)); }
   else if (kind === "ghost") { vowel(t, 260, 1.8, pan, U_FORM, 0.5, 1.6); vowel(t + 1.9, 180, 0.35, -pan, U_FORM, 0.6, 0.7); }
+  else sceneSound(kind, 1, t);
+}
+/* звуки сцен и гостей: колядка, гонг, хлопушки, сердцебиение, арфа… */
+const SHCH = [466.16, 440, 466.16, 392]; // «Щедрик» (Леонтович, 1916) — знаменитые 4 ноты
+export function sceneSound(kind, v = 1, t0) {
+  if (!ac()) return; const t = t0 ?? AC.currentTime + 0.02;
+  try {
+    switch (kind) {
+      case "bell": { const f = v >= 1 ? 1046.5 : 784; [1, 2.76, 5.4].forEach((k, i) => tone(f * k, t, 1.8 - i * 0.5, i ? "sine" : "triangle", 0.1 / (i + 1))); break; }
+      case "carol": for (let r = 0; r < 3; r++) SHCH.forEach((f, i) => { const tt = t + (r * 4 + i) * 0.2; tone(f, tt, 0.5, "triangle", 0.12); tone(f * 2, tt, 0.3, "sine", 0.03); tone(f * 2.76, tt, 0.6, "sine", 0.02); }); break;
+      case "chime": [1, 1.25, 1.5, 2].forEach((k, i) => tone(880 * k, t + i * 0.08, 1.2, "triangle", 0.06)); break;
+      case "snow": noise(t, 0.6, 0.04, 5200, 0.6); tone(2637, t + 0.1, 0.5, "sine", 0.015); break;
+      case "gong": { [1, 1.51, 2.32, 3.1].forEach((k, i) => tone(98 * k, t, 3.5 - i * 0.6, "sine", 0.16 / (i + 1))); noise(t, 1.2, 0.03, 900, 0.8); break; }
+      case "coins": for (let i = 0; i < 9; i++) tone(2400 + Math.random() * 1800, t + i * 0.06 + Math.random() * 0.03, 0.25, "square", 0.02); break;
+      case "pop": { noise(t, 0.08, 0.22, 1400, 0.9); const o = tone(160, t, 0.12, "sine", 0.2); o.frequency.exponentialRampToValueAtTime(60, t + 0.1); break; }
+      case "thump": for (const [d, f] of [[0, 62], [0.16, 55]]) { const o = tone(f, t + d, 0.22, "sine", 0.5); o.frequency.exponentialRampToValueAtTime(f * 0.6, t + d + 0.2); } break;
+      case "pluck": { const P = [523.25, 587.33, 659.25, 783.99, 880, 1046.5]; tone(P[Math.abs(v | 0) % 6], t, 0.7, "triangle", 0.09); break; }
+      case "harp": [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5].forEach((f, i) => tone(f, t + i * 0.055, 1.1, "triangle", 0.06)); break;
+      case "whoosh": { const a = AC, len = Math.floor(a.sampleRate * 0.5), b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+        const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = b; f.type = "bandpass"; f.Q.value = 2; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3200, t + 0.45); g.gain.value = 0.18; s.connect(f).connect(g).connect(bus().in); s.start(t); break; }
+      case "dragon": for (let i = 0; i < 12; i++) { const tt = t + i * 0.25; const o = tone(i % 4 === 3 ? 90 : 70, tt, 0.35, "sine", 0.35); o.frequency.exponentialRampToValueAtTime(40, tt + 0.3); noise(tt, 0.12, 0.08, 300, 0.8); if (i % 2) noise(tt + 0.12, 0.5, 0.05, 6000, 0.7); } break; // барабаны и тарелки
+      case "cupid": sceneSound("harp", 1, t); [1318.5, 1568, 2093].forEach((f, i) => tone(f, t + 0.5 + i * 0.1, 1.2, "sine", 0.04)); break;
+    }
+  } catch { /* */ }
 }
 export function say(text) { // «Хо-хо-хо!» — голосом устройства
   try { const u = new SpeechSynthesisUtterance(text); u.lang = "ru-RU"; u.pitch = 0.3; u.rate = 0.85; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* */ }
@@ -353,10 +377,10 @@ const FXDEF = {
 };
 const VISITORS = { // кто пролетает в какой праздник и что говорит
   christmas: { seq: ["🦌", "🦌", "🦌", "🛷"], fx: "santa", say: "С Рождеством!", trail: "✨", faceLeft: true },
-  christmas7: { seq: ["🦌", "🦌", "🦌", "🛷"], fx: "santa", trail: "✨", faceLeft: true },
+  christmas7: { seq: ["🌟", "🧒", "👧", "🧑"], fx: "carol", say: "Христос рождается!", trail: "✨", faceLeft: true }, // колядники со звездой
   newyear: { seq: ["🦌", "🦌", "🛷", "🎅"], fx: "santa", say: "С Новым годом!", trail: "❄️", faceLeft: true },
-  lunar: { seq: ["🐉", "🧧", "🏮"], trail: "✨", faceLeft: true },
-  valentine: { seq: ["💘"], trail: "💗", y: 0.3 },
+  lunar: { seq: ["🐲", "🐉", "🐉", "🐉", "🥁"], fx: "dragon", trail: "🧨", faceLeft: true }, // танец дракона
+  valentine: { seq: ["👼", "💘"], fx: "cupid", trail: "💗", y: 0.3 },
   women: { seq: ["💐"], trail: "🌸", y: 0.3 },
   patrick: { seq: ["🌈", "🍀"], trail: "🪙", y: 0.12 },
   fools: { seq: ["🤡", "🎈", "🎈"], fx: "laugh", trail: "🎉" },
@@ -557,6 +581,15 @@ const UI = {
   hanukkah:  ["#08122a", "#0d1b3d", "#142552", "#1f4fa8", "#f4f8ff", "#a9bde3", "#7fb0ff", "#ffd76a", "#112043", "#1b3f88", "#1c3262", "🕎 ⭐ ✨ ⭐ 🕎", 14, 0],
 };
 const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+/* узорные ленты вместо строки эмодзи: вышиванка, китайский «меандр», кружево с сердечками */
+const STRIP = {
+  christmas7: () => { let g = ""; const cell = (cx, cy, c) => { g += `<rect x='${cx}' y='${cy}' width='2' height='2' fill='${c}'/>`; };
+    for (let k = 0; k < 2; k++) { const ox = k * 24; for (let i = 0; i < 6; i++) { cell(ox + 12 - i * 2, 2 + i * 2, "%23c8102e"); cell(ox + 12 + i * 2, 2 + i * 2, "%23c8102e"); cell(ox + 12 - i * 2, 22 - i * 2, "%23c8102e"); cell(ox + 12 + i * 2, 22 - i * 2, "%23c8102e"); }
+      cell(ox + 12, 12, "%23111"); cell(ox + 10, 12, "%23111"); cell(ox + 14, 12, "%23111"); cell(ox + 12, 10, "%23111"); cell(ox + 12, 14, "%23111"); cell(ox + 2, 12, "%23111"); cell(ox + 22, 12, "%23111"); }
+    return [`<svg xmlns='http://www.w3.org/2000/svg' width='48' height='26'>${g}</svg>`, 48, 26]; },
+  lunar: () => [`<svg xmlns='http://www.w3.org/2000/svg' width='28' height='16'><path d='M1 15V1h12v10H5V5h4v2' fill='none' stroke='%23ffcc33' stroke-width='2'/><path d='M27 1v14H15V5h8v6h-4V9' fill='none' stroke='%23ffcc33' stroke-width='2'/></svg>`, 28, 16],
+  valentine: () => [`<svg xmlns='http://www.w3.org/2000/svg' width='30' height='16'><path d='M0 2Q7.5 16 15 2T30 2' fill='none' stroke='%23ffc2d6' stroke-width='1.5'/><circle cx='7.5' cy='9' r='1.3' fill='%23ffc2d6'/><circle cx='22.5' cy='9' r='1.3' fill='%23ffc2d6'/><path d='M15 12c-2-1.6-3.4-2.8-3.4-4a1.7 1.7 0 0 1 3.4-.6a1.7 1.7 0 0 1 3.4 .6c0 1.2-1.4 2.4-3.4 4z' fill='%23ff4f8b'/></svg>`, 30, 16],
+};
 function uiCss(id) {
   const u = UI[id]; if (!u) return "";
   const [bg, side, hover, sel, fg, dim, acc, acc2, inn, out, border, orn, rad, it] = u, onAcc = lum(acc) > 0.45 ? "#1a1208" : "#ffffff", B = `body.hol-${id}`;
@@ -574,6 +607,8 @@ ${B} .menu div{border-radius:calc(var(--hrad) * .6)}
 ${B} .menu div:hover,${B} .menu div:active{background:linear-gradient(90deg,color-mix(in srgb,${acc} 38%,transparent),color-mix(in srgb,${acc2} 14%,transparent));color:var(--fg)}
 ${B} .box{border:1.5px solid color-mix(in srgb,${acc} 55%,transparent);border-radius:calc(var(--hrad) + 4px);box-shadow:0 22px 70px #000b,0 0 34px color-mix(in srgb,${acc} 20%,transparent),inset 0 1px 0 color-mix(in srgb,${acc} 30%,transparent);background:radial-gradient(120% 60% at 50% 0%,color-mix(in srgb,${acc} 14%,var(--side)),var(--side) 60%)}
 ${B} .box::before{content:"${orn}";display:block;text-align:center;font-size:.9em;letter-spacing:.3em;margin:-.2em 0 .3em;opacity:.95}
+${STRIP[id] ? (() => { const [svg, w, h] = STRIP[id](); const u = `url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/#/g, "%23").replace(/</g, "%3C").replace(/>/g, "%3E")}")`;
+  return `${B} .menu::before,${B} .box::before{content:"";height:${h}px;margin:-.1em -.2em .45em;background:${u} repeat-x center/${w}px ${h}px;opacity:1;letter-spacing:0}`; })() : ""}
 ${B} .box h2{color:${acc};text-shadow:0 0 14px color-mix(in srgb,${acc} 45%,transparent);${head}}
 ${B} button{border-color:color-mix(in srgb,${acc} 70%,transparent);border-radius:calc(var(--hrad) * .7)}
 ${B} button.main{background:linear-gradient(135deg,${acc},${acc2});color:${onAcc};box-shadow:0 6px 18px color-mix(in srgb,${acc} 35%,transparent)}
@@ -646,10 +681,12 @@ export function applyDecor(h, pal, now) {
   if (D.wobble) css.push(`#ctitle{display:inline-block;animation:hbob 2.4s ease-in-out infinite}`);
   // экран «выбери чат» и подсказка в поле ввода
   const ec = document.querySelector("#emptychat");
-  const winter = ["newyear", "christmas", "christmas7"].includes(h.id);
+  const SCN = ["christmas7", "lunar", "valentine"].includes(h.id); // у этих праздников — своя живая сцена
+  const winter = !SCN && ["newyear", "christmas"].includes(h.id);
   if (ec && D.empty) { ec.dataset.hold = ec.dataset.hold || ec.innerHTML;
-    ec.innerHTML = `<div>${winter ? `<canvas class="htree" style="width:min(70vw,300px);height:min(46vh,400px);display:block;margin:0 auto"></canvas>` : `<div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div>`}<div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div>${winter && API?.wish ? `<button class="main hwish" style="margin-top:.7em;pointer-events:auto">✉️ Написать новогоднее пожелание</button>` : ""}<div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`;
+    ec.innerHTML = `<div>${SCN ? `<canvas class="hscene" style="width:min(86vw,520px);height:min(50vh,420px);display:block;margin:0 auto;border-radius:22px;box-shadow:0 18px 50px #0009"></canvas>` : winter ? `<canvas class="htree" style="width:min(70vw,300px);height:min(46vh,400px);display:block;margin:0 auto"></canvas>` : `<div style="font-size:4.5em;animation:hbob 3s ease-in-out infinite">${D.empty[0]}</div>`}<div style="font-size:1.4em;font-weight:800;color:${pal[0]};margin-top:.2em">${D.empty[1](now)}</div>${winter && API?.wish ? `<button class="main hwish" style="margin-top:.7em;pointer-events:auto">✉️ Написать новогоднее пожелание</button>` : ""}<div style="margin-top:.6em;font-size:.85em">Выбери чат слева · ☰ — все функции</div></div>`;
     ec.querySelector(".hwish")?.addEventListener("click", () => API.wish());
+    const sc = ec.querySelector(".hscene"); if (sc) mountSceneLater(sc, h);
     const cv = ec.querySelector(".htree"); if (cv) { mountTree(cv, h, true); cv.insertAdjacentHTML("afterend", `<div class="htreehint" style="font-size:.8em;opacity:.7;margin:.1em 0 .4em">👆 Покрути ёлку пальцем · нажми на шарик, звезду, гирлянду или подарок</div>`); } }
   // экран пароля: ёлка/праздник и поздравление
   const lk = document.querySelector("#lock");
@@ -676,6 +713,8 @@ function treeSound(kind, v) {
     else if (kind === "lights") { noise(t, 0.04, 0.08, 2400, 2); tone(660 + (v || 0) * 110, t + 0.02, 0.3, "triangle", 0.06); }
   } catch { /* */ }
 }
+async function mountSceneLater(cv, h) { try { const M = await import("./scenes.js" + Q); if (!cv.isConnected) return; const sc = M.mountScene(h.id, cv, { year: h.year, toast: (m) => API?.toast?.(m), sound: (k, v) => { const S = API?.S || {}; if (S.holSound === false || S.holMuted || API?.busy?.() || mediaPlaying()) return; sceneSound(k, v); } });
+  if (sc) { TREES.push(sc); cv.insertAdjacentHTML("afterend", `<div class="htreehint" style="font-size:.8em;opacity:.75;margin:.5em 0 .2em">${M.SCENES[h.id].hint}</div>`); } } catch (e) { console.warn("scene", e); } }
 async function mountTree(cv, h, interactive) { try { const M = await import("./tree.js" + Q); if (!cv.isConnected) return; TREES.push(new M.Tree3D(cv, { seed: h.year, interactive, sound: treeSound, onMode: (m) => API?.toast?.("Гирлянда: " + m), letters: (API?.S?.wishes || []).filter((w) => w.when && new Date(w.when).getFullYear() === h.year + 1).length })); } catch (e) { console.warn("tree", e); } }
 export function removeDecor() {
   TREES.forEach((t) => t.stop()); TREES = [];
