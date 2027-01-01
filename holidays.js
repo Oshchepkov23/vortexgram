@@ -651,7 +651,9 @@ export function greetCard(h, now, api, { preview = false } = {}) {
 let speechPrimed = false;
 export function startHolidays(api) {
   API = api;
-  const S = api.S, now = () => (api.now ? api.now() : new Date());
+  const S = api.S, realNow = () => (api.now ? api.now() : new Date());
+  let force = null; // 👁 примерка темы разработчиком: виртуальное время внутри выбранного праздника
+  const now = () => (force ? new Date(force.base + (Date.now() - force.t0)) : realNow());
   let ov = null, cur = null, chip = null, timer = null, oldAcc = null, midnightDone = false, pending = null, nextGuest = 0, lastTap = 0;
   const soundOn = () => S.holSound !== false && !api.busy?.() && !mediaPlaying(); /* слушаешь голосовое или записываешь — праздничные звуки молчат */
   const unlocked = () => AC && AC.state === "running";
@@ -690,7 +692,7 @@ export function startHolidays(api) {
   };
   const tick = () => {
     if (S.holidays === false) { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); chip?.remove(); chip = null; bgSync(null); return; }
-    const n = now(), list = holidaysOn(n), h = list[0] || null;
+    const n = now(), list = holidaysOn(n), h = (force ? list.find((x) => x.id === force.id) : null) || list[0] || null;
     const key = h ? h.id + h.year : null;
     if (key !== cur) {
       ov?.stop(); ov = null; setAcc(null); cur = key; removeDecor();
@@ -699,7 +701,8 @@ export function startHolidays(api) {
         if (S.holDecor !== false) applyDecor(h, ov.pal, n);
         const seen = S.holSeen || (S.holSeen = {});
         const dayKey = key + ":" + ymd(n);
-        if (!seen[key] || (h.id === "hanukkah" && !seen[dayKey])) { seen[key] = 1; seen[dayKey] = 1; api.save?.(); setTimeout(() => greetCard(h, n, api), 1800); }
+        if (force) setTimeout(() => greetCard(h, n, api, { preview: true }), 900);
+        else if (!seen[key] || (h.id === "hanukkah" && !seen[dayKey])) { seen[key] = 1; seen[dayKey] = 1; api.save?.(); setTimeout(() => greetCard(h, n, api), 1800); }
         nextGuest = performance.now() + 5000;
       }
     }
@@ -720,9 +723,20 @@ export function startHolidays(api) {
     }
   };
   api.tick = () => tick();
+  const order = () => H.filter((x) => !x.skip?.(force?.year || realNow().getFullYear())).map((x) => x.id);
+  const tryBar = () => { // плашка примерки: ◀ ▶ другой праздник, год, полночь, ✕ выйти
+    let b = document.querySelector("#vg-tryon");
+    if (!b) { b = document.createElement("div"); b.id = "vg-tryon"; b.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 46px);z-index:95;display:flex;gap:.35em;align-items:center;padding:.35em .45em;border-radius:2em;background:#000c;color:#fff;box-shadow:0 8px 30px #000a;font-size:.9em;max-width:96vw;flex-wrap:wrap;justify-content:center"; document.body.append(b); }
+    const h = H.find((x) => x.id === force.id), btn = (t, fn, title) => { const e = document.createElement("button"); e.textContent = t; e.title = title || ""; e.style.cssText = "border:0;border-radius:2em;padding:.45em .8em;background:#ffffff22;color:#fff;font:inherit;cursor:pointer"; e.onclick = (ev) => { ev.stopPropagation(); fn(); }; return e; };
+    b.textContent = ""; const lab = document.createElement("span"); lab.style.cssText = "padding:0 .5em;font-weight:700"; lab.textContent = `👁 ${h?.name || force.id} · ${force.year}`;
+    const step = (d) => { const o = order(), i = o.indexOf(force.id); ctl.tryOn(o[(i + d + o.length) % o.length]); };
+    b.append(btn("◀", () => step(-1), "Предыдущий праздник"), lab, btn("▶", () => step(1), "Следующий праздник"), btn("📅 +год", () => ctl.tryOn(force.id, { year: force.year + 1 }), "Как тема выглядит в следующем году"));
+    if (force.id === "newyear") b.append(btn("🎆 Полночь", () => ctl.tryOn("newyear", { year: force.year, midnight: true }), "Салют ровно в полночь"));
+    const x = btn("✕ Выйти", () => ctl.tryOff()); x.style.background = "#e0304a"; b.append(x);
+  };
   tick(); timer = setInterval(tick, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
-  return {
+  const ctl = {
     tick,
     restart() { ov?.stop(); ov = null; cur = null; setAcc(null); removeDecor(); if (S.holMusic === false || S.holSound === false) stopMusic(); bg?.stop(); bg = null; tick(); }, // после смены настроек
     setVolume(v) { S.holVol = v; bg?.setVol(vol()); },
@@ -738,7 +752,18 @@ export function startHolidays(api) {
       setTimeout(() => { p.stop(); removeEventListener("pointerdown", onTap); if (ov) ov.paused = false; removeDecor(); const c = holidaysOn(now())[0]; if (c && ov && S.holDecor !== false) applyDecor(c, ov.pal, now()); }, 14000);
     },
     current: () => holidaysOn(now())[0] || null,
+    /* 👁 примерка (только для разработчика): тема включается целиком — фон, украшения, музыка, гости, ёлка, экран пароля.
+       ✕ — и сразу возвращается тема по сегодняшнему дню (или обычная, если праздника нет). */
+    tryOn(id, { year, midnight } = {}) {
+      const h0 = H.find((x) => x.id === id); if (!h0) return false;
+      const y = year || (upcoming(realNow(), 40).find((x) => x.id === id)?.year) || realNow().getFullYear(), day = h0.date(y); if (!day) return false;
+      const base = midnight && id === "newyear" ? new Date(y + 1, 0, 0, 23, 59, 45) : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 19, 0, 0);
+      force = { id, year: y, base: +base, t0: Date.now() }; midnightDone = false; cur = null; tick(); tryBar(); return true;
+    },
+    tryOff() { force = null; cur = null; midnightDone = false; document.querySelector("#vg-tryon")?.remove(); tick(); },
+    trying: () => force,
     celebrate() { ov?.celebrate(); },
     onText(t) { const re = decorWords(); if (ov && re && re.test(t || "")) { ov.celebrate(); if (S.holSound !== false && AC?.state === "running") playSound(holidaysOn(now())[0]?.snd || "chime"); } }, // слово-праздник в сообщении
   };
+  return ctl;
 }
