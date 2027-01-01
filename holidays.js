@@ -532,12 +532,74 @@ const DECOR = {
   diwali: { badge: "🪔", hang: ["🪔", "✨", "🪔", "✨"], corner: ["🪔", "🪔", "🌺"], wall: ["✨", "🪔"], ph: () => "Счастливого Дивали! 🪔", empty: ["🪔", () => "Счастливого Дивали!"], words: /дивали|diwali|свет/i },
   hanukkah: { badge: "🕎", hang: ["✨", "⭐", "✨"], corner: ["🍩", "🪙"], wall: ["⭐", "✨"], ph: () => "Хаг Ханука самеах! 🕎", empty: ["🕎", () => "Хаг Ханука самеах!"], words: /ханук|hanukkah|chanukah/i },
 };
+/* 🎨 Весь интерфейс под праздник: цвета приложения, меню ☰, окна, кнопки, шапки, пузыри, поля, прокрутка.
+   [фон, панели, наведение, выбор, текст, тусклый, акцент, акцент-2, входящие, свои, рамки, узор-строка, радиус, заголовки курсивом] */
+const UI = {
+  newyear:   ["#0b1426", "#0f1e38", "#16294b", "#1e3a6b", "#f4f8ff", "#9fb3d1", "#ffd76a", "#ff5a6e", "#12233f", "#1f3f73", "#203a62", "❄️ ✨ 🎄 ✨ ❄️", 18, 1],
+  christmas: ["#0f1a12", "#142619", "#1c3322", "#7a1c24", "#fff6ee", "#b8c9b5", "#e8434f", "#3fbf6a", "#17301e", "#5c1920", "#24402b", "🎄 🔔 ⭐ 🔔 🎄", 16, 1],
+  christmas7:["#12130f", "#1b1d14", "#26291c", "#5d4a1c", "#fff8e8", "#cfc6a8", "#f2b84b", "#d23a3a", "#1f2216", "#4d3c16", "#34361f", "⭐ 🕯️ 🎄 🕯️ ⭐", 16, 1],
+  lunar:     ["#1a0707", "#2a0b0b", "#3a1010", "#8a1414", "#fff4e0", "#e0b8a0", "#ffcc33", "#ff3b2f", "#331010", "#7a1212", "#4a1616", "🏮 🧧 🐉 🧧 🏮", 6, 0],
+  valentine: ["#1a0a12", "#2a0f1d", "#3a1528", "#8c1f4d", "#fff0f6", "#e3a9c2", "#ff4f8b", "#ff9ec0", "#32122a", "#7a1f49", "#4a1a33", "💖 💘 🌹 💘 💖", 24, 1],
+  holi:      ["#150b24", "#211236", "#2e1a4a", "#6a2fb0", "#ffffff", "#c9b6e8", "#ff3fa4", "#ffd23f", "#26163f", "#1f4a7a", "#3a2560", "🎨 💦 🌈 💦 🎨", 20, 0],
+  women:     ["#1c0f16", "#2a1621", "#3a1f2e", "#a0406a", "#fff5f8", "#e8bccd", "#ff7aa8", "#ffd1e0", "#331b28", "#7e3556", "#4a2a3b", "🌷 🌸 💐 🌸 🌷", 22, 1],
+  patrick:   ["#07170d", "#0c2415", "#12331e", "#1e6b3a", "#f0fff4", "#a8d4b4", "#2fbf5e", "#ffd76a", "#0f2c19", "#1d5c33", "#18402a", "🍀 🌈 🪙 🌈 🍀", 14, 0],
+  fools:     ["#14121f", "#1f1b33", "#2b2547", "#5a3fb0", "#ffffff", "#c2b9e0", "#ffb52e", "#5fd0ff", "#241f3d", "#6a3a9a", "#342c55", "🤡 🎈 😂 🎈 🤡", 26, 0],
+  easter:    ["#171628", "#211f38", "#2c2a4a", "#6b55c9", "#ffffff", "#c9c2ea", "#b79bff", "#ffd6e8", "#26243f", "#5a4aa8", "#36335a", "🐣 🌸 🥚 🌸 🐣", 22, 1],
+  easterO:   ["#161a28", "#1f2538", "#2a314a", "#8a5ac9", "#ffffff", "#c6cbe8", "#ffb3d1", "#ffe38a", "#242a3f", "#6a4aa8", "#343a5a", "🕊️ 🌸 🥚 🌸 🕊️", 22, 1],
+  earth:     ["#081510", "#0d2219", "#133024", "#1f6b4a", "#f0fff7", "#a6d1bd", "#38b26a", "#3fa7ff", "#0f2b20", "#1c5a44", "#1a3d2f", "🌍 🍃 🌱 🍃 🌍", 18, 0],
+  fitr:      ["#061a17", "#0a2622", "#10342f", "#157a68", "#f2fffb", "#a8d6cc", "#ffd76a", "#2fb39a", "#0e2f2a", "#136b5c", "#174a42", "🌙 ⭐ 🕌 ⭐ 🌙", 14, 0],
+  adha:      ["#07181a", "#0b2428", "#113238", "#1a6f7a", "#f2fdff", "#a8d2d6", "#ffd76a", "#35b5c2", "#0e2c30", "#16606b", "#18464d", "🌙 ✨ 🕌 ✨ 🌙", 14, 0],
+  ukraine:   ["#0a1424", "#0f1f38", "#152a4d", "#0057b7", "#ffffff", "#a9bcd8", "#ffd500", "#2f7de1", "#12233f", "#0b4a99", "#1d355c", "💙 🌻 🇺🇦 🌻 💛", 14, 0],
+  defenders: ["#0b1220", "#111b2e", "#182640", "#0057b7", "#ffffff", "#a7b6cf", "#ffd500", "#4f7a3a", "#142036", "#1a4a7a", "#22324e", "🛡️ 💙 🇺🇦 💛 🛡️", 10, 0],
+  halloween: ["#0d0a12", "#17111f", "#22182e", "#5a2a8a", "#f6eeff", "#b9a7cf", "#ff7b1c", "#8a3fff", "#1d1528", "#6b3310", "#2e2240", "🦇 🎃 🕷️ 🎃 🦇", 6, 0],
+  muertos:   ["#140b18", "#211226", "#2e1a36", "#a0346a", "#fff5ea", "#dcb9cf", "#ff9a1f", "#ff4f8b", "#26152d", "#7a2a55", "#3d2247", "💀 🌼 🕯️ 🌼 💀", 16, 0],
+  diwali:    ["#170d05", "#26150a", "#351f10", "#a0521a", "#fff7e8", "#e3c7a2", "#ffb02e", "#ff5f3f", "#2d1a0d", "#7a3a12", "#4a2c14", "🪔 ✨ 🌺 ✨ 🪔", 16, 1],
+  hanukkah:  ["#08122a", "#0d1b3d", "#142552", "#1f4fa8", "#f4f8ff", "#a9bde3", "#7fb0ff", "#ffd76a", "#112043", "#1b3f88", "#1c3262", "🕎 ⭐ ✨ ⭐ 🕎", 14, 0],
+};
+const lum = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+function uiCss(id) {
+  const u = UI[id]; if (!u) return "";
+  const [bg, side, hover, sel, fg, dim, acc, acc2, inn, out, border, orn, rad, it] = u, onAcc = lum(acc) > 0.45 ? "#1a1208" : "#ffffff", B = `body.hol-${id}`;
+  const head = it ? `font-family:VGHandUI,Georgia,serif;font-style:italic;letter-spacing:.01em` : id === "halloween" || id === "lunar" ? "letter-spacing:.06em;text-transform:uppercase" : "";
+  return `
+@font-face{font-family:VGHandUI;src:url(${new URL("./fonts/lora-italic.woff", import.meta.url)}) format("woff");font-display:swap}
+html ${B}{--bg:${bg};--side:${side};--hover:${hover};--sel:${sel};--fg:${fg};--dim:${dim};--acc:${acc};--acc2:${acc2};--in:${inn};--out:${out};--border:${border};--hrad:${rad}px}
+html ${B}.contrast{--bg:#000;--side:#000;--hover:#1c1c1c;--sel:color-mix(in srgb,${acc} 55%,#000);--fg:#fff;--dim:#e6e6e6;--acc:${acc};--acc2:${acc2};--in:#161616;--out:color-mix(in srgb,${acc2} 45%,#000);--border:${acc}}
+${B} #sidehead,${B} #chathead{background:linear-gradient(100deg,color-mix(in srgb,${acc} 16%,var(--side)),var(--side) 45%,color-mix(in srgb,${acc2} 14%,var(--side)))}
+${B} #side{background:linear-gradient(180deg,var(--side),color-mix(in srgb,${acc} 6%,var(--side)))}
+${B} #inputbar{background:linear-gradient(0deg,color-mix(in srgb,${acc} 10%,var(--side)),var(--side))}
+${B} .menu{border:1.5px solid color-mix(in srgb,${acc} 60%,transparent);border-radius:var(--hrad);box-shadow:0 14px 44px #000a,0 0 0 1px color-mix(in srgb,${acc2} 25%,transparent),0 0 26px color-mix(in srgb,${acc} 22%,transparent);background:linear-gradient(170deg,color-mix(in srgb,${acc} 12%,var(--side)),var(--side) 40%,color-mix(in srgb,${acc2} 10%,var(--side)))}
+${B} .menu::before{content:"${orn}";display:block;text-align:center;font-size:.85em;letter-spacing:.25em;padding:.15em 0 .35em;opacity:.95;pointer-events:none}
+${B} .menu div{border-radius:calc(var(--hrad) * .6)}
+${B} .menu div:hover,${B} .menu div:active{background:linear-gradient(90deg,color-mix(in srgb,${acc} 38%,transparent),color-mix(in srgb,${acc2} 14%,transparent));color:var(--fg)}
+${B} .box{border:1.5px solid color-mix(in srgb,${acc} 55%,transparent);border-radius:calc(var(--hrad) + 4px);box-shadow:0 22px 70px #000b,0 0 34px color-mix(in srgb,${acc} 20%,transparent),inset 0 1px 0 color-mix(in srgb,${acc} 30%,transparent);background:radial-gradient(120% 60% at 50% 0%,color-mix(in srgb,${acc} 14%,var(--side)),var(--side) 60%)}
+${B} .box::before{content:"${orn}";display:block;text-align:center;font-size:.9em;letter-spacing:.3em;margin:-.2em 0 .3em;opacity:.95}
+${B} .box h2{color:${acc};text-shadow:0 0 14px color-mix(in srgb,${acc} 45%,transparent);${head}}
+${B} button{border-color:color-mix(in srgb,${acc} 70%,transparent);border-radius:calc(var(--hrad) * .7)}
+${B} button.main{background:linear-gradient(135deg,${acc},${acc2});color:${onAcc};box-shadow:0 6px 18px color-mix(in srgb,${acc} 35%,transparent)}
+${B}.contrast button.main{color:${onAcc}}
+${B} .badge{background:linear-gradient(135deg,${acc},${acc2});color:${onAcc}}
+${B} input:focus,${B} textarea:focus,${B} select:focus{outline:none;border-color:${acc};box-shadow:0 0 0 3px color-mix(in srgb,${acc} 30%,transparent)}
+${B} input[type=checkbox],${B} input[type=radio],${B} input[type=range],${B} progress{accent-color:${acc}}
+${B} ::selection{background:color-mix(in srgb,${acc} 55%,transparent);color:#fff}
+${B} ::-webkit-scrollbar{width:10px;height:10px} ${B} ::-webkit-scrollbar-thumb{background:color-mix(in srgb,${acc} 55%,transparent);border-radius:10px} ${B} ::-webkit-scrollbar-track{background:transparent}
+${B} *{scrollbar-color:color-mix(in srgb,${acc} 55%,transparent) transparent}
+${B} .chat.sel,${B} .chat.active{background:linear-gradient(90deg,color-mix(in srgb,${acc} 30%,var(--sel)),var(--sel))}
+${B} .row.in .bub{border:1px solid color-mix(in srgb,${acc2} 18%,transparent)}
+${B} .row.out .bub{background-color:var(--out);border:1px solid color-mix(in srgb,${acc} 25%,transparent)}
+${B} #search{box-shadow:inset 0 0 0 1px color-mix(in srgb,${acc} 30%,transparent)}
+${B} #emptychat h2,${B} #emptychat b{color:${acc};${head}}
+${B} #lock{background:radial-gradient(120% 80% at 50% 10%,color-mix(in srgb,${acc} 18%,var(--bg)),var(--bg) 70%)}
+`;
+}
 const svgUrl = (inner, w = 120, h = 120) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'>${inner}</svg>`)}")`;
 export function applyDecor(h, pal, now) {
   removeDecor();
   const D = DECOR[h.id]; if (!D) return;
   const css = [], els = [];
   const add = (parent, html, cls) => { const p = document.querySelector(parent); if (!p) return; const e = document.createElement("div"); e.className = "hdeco " + (cls || ""); e.innerHTML = html; p.appendChild(e); els.push(e); return e; };
+  css.push(uiCss(h.id)); // весь интерфейс в цветах праздника
+  { const m = document.querySelector('meta[name="theme-color"]'); if (m && UI[h.id]) { m.dataset.hold ??= m.content; m.content = UI[h.id][1]; } }
   css.push(`#lock.peek .hdeco{opacity:.4;filter:saturate(.6)} body:has(#lock:not(.hidden)) #vg-holiday{opacity:.3}`); // на экране пароля частицы тише — клавиши видно
   css.push(`#sidehead,#chathead,#inputbar,#main{position:relative} .hdeco{position:absolute;pointer-events:none;z-index:6} @media (prefers-reduced-motion:reduce){.hdeco *{animation:none!important}}`);
   // значок на аватарках
@@ -618,6 +680,7 @@ async function mountTree(cv, h, interactive) { try { const M = await import("./t
 export function removeDecor() {
   TREES.forEach((t) => t.stop()); TREES = [];
   document.querySelector("#vg-hdecor")?.remove();
+  { const m = document.querySelector('meta[name="theme-color"]'); if (m?.dataset.hold !== undefined) { m.content = m.dataset.hold; delete m.dataset.hold; } }
   document.querySelectorAll(".hdeco").forEach((e) => e.remove());
   [...document.body.classList].filter((c) => c.startsWith("hol-")).forEach((c) => document.body.classList.remove(c));
   const ec = document.querySelector("#emptychat"); if (ec?.dataset.hold) { ec.innerHTML = ec.dataset.hold; delete ec.dataset.hold; }
@@ -726,7 +789,7 @@ export function startHolidays(api) {
   const order = () => H.filter((x) => !x.skip?.(force?.year || realNow().getFullYear())).map((x) => x.id);
   const tryBar = () => { // плашка примерки: ◀ ▶ другой праздник, год, полночь, ✕ выйти
     let b = document.querySelector("#vg-tryon");
-    if (!b) { b = document.createElement("div"); b.id = "vg-tryon"; b.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 46px);z-index:95;display:flex;gap:.35em;align-items:center;padding:.35em .45em;border-radius:2em;background:#000c;color:#fff;box-shadow:0 8px 30px #000a;font-size:.9em;max-width:96vw;flex-wrap:wrap;justify-content:center"; document.body.append(b); }
+    if (!b) { b = document.createElement("div"); b.id = "vg-tryon"; b.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 46px);z-index:39;display:flex;gap:.35em;align-items:center;padding:.35em .45em;border-radius:2em;background:#000c;color:#fff;box-shadow:0 8px 30px #000a;font-size:.9em;max-width:96vw;flex-wrap:wrap;justify-content:center"; document.body.append(b); }
     const h = H.find((x) => x.id === force.id), btn = (t, fn, title) => { const e = document.createElement("button"); e.textContent = t; e.title = title || ""; e.style.cssText = "border:0;border-radius:2em;padding:.45em .8em;background:#ffffff22;color:#fff;font:inherit;cursor:pointer"; e.onclick = (ev) => { ev.stopPropagation(); fn(); }; return e; };
     b.textContent = ""; const lab = document.createElement("span"); lab.style.cssText = "padding:0 .5em;font-weight:700"; lab.textContent = `👁 ${h?.name || force.id} · ${force.year}`;
     const step = (d) => { const o = order(), i = o.indexOf(force.id); ctl.tryOn(o[(i + d + o.length) % o.length]); };
